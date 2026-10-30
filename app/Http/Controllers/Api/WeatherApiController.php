@@ -23,7 +23,7 @@ class WeatherApiController extends Controller
         // Round coordinates to 3 decimals (~110m) for effective caching
         $cacheLat = round($lat, 3);
         $cacheLon = round($lon, 3);
-        $cacheKey = "farm_weather_{$cacheLat}_{$cacheLon}" . ($customName ? '_' . md5($customName) : '');
+        $cacheKey = "farm_weather_v2_{$cacheLat}_{$cacheLon}" . ($customName ? '_' . md5($customName) : '');
 
         try {
             $data = Cache::remember($cacheKey, now()->addMinutes(30), function () use ($lat, $lon, $hasCustomCoords, $customName) {
@@ -96,8 +96,12 @@ class WeatherApiController extends Controller
                     'temp_max'            => isset($daily['temperature_2m_max'][0]) ? round($daily['temperature_2m_max'][0]) : null,
                     'temp_min'            => isset($daily['temperature_2m_min'][0]) ? round($daily['temperature_2m_min'][0]) : null,
                     'rain_chance'         => $daily['precipitation_probability_max'][0] ?? null,
+                    'rain_probability'    => $daily['precipitation_probability_max'][0] ?? null,
                     'aqi'                 => $aqi,
-                    'air_quality'         => $this->aqiLabel($aqi),
+                    'air_quality'         => [
+                        'value' => $aqi,
+                        'label' => $this->aqiLabel($aqi),
+                    ],
                     'updated_at'          => now('Asia/Jakarta')->toIso8601String(),
                 ];
             });
