@@ -3,23 +3,60 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 /**
- * Prediksi cuaca & kualitas udara lokasi kebun (Open-Meteo, gratis tanpa API key).
+ * Prediksi cuaca & kualitas udara lokasi kebun atau GPS mobile (Open-Meteo, gratis tanpa API key).
  * Hasil di-cache 30 menit agar hemat request.
  */
 class WeatherApiController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $lat  = (float) config('services.farm.lat', -6.8915);
-        $lon  = (float) config('services.farm.lon', 107.6107);
-        $name = config('services.farm.location_name', 'ASR Farm');
+        $hasCustomCoords = $request->filled('lat') && $request->filled('lon');
+        $lat  = $hasCustomCoords ? (float) $request->input('lat') : (float) config('services.farm.lat', -6.8915);
+        $lon  = $hasCustomCoords ? (float) $request->input('lon') : (float) config('services.farm.lon', 107.6107);
+        $customName = $request->input('location_name');
+
+        // Round coordinates to 3 decimals (~110m) for effective caching
+        $cacheLat = round($lat, 3);
+        $cacheLon = round($lon, 3);
+        $cacheKey = "farm_weather_{$cacheLat}_{$cacheLon}" . ($customName ? '_' . md5($customName) : '');
 
         try {
-            $data = Cache::remember("farm_weather_{$lat}_{$lon}", now()->addMinutes(30), function () use ($lat, $lon, $name) {
+            $data = Cache::remember($cacheKey, now()->addMinutes(30), function () use ($lat, $lon, $hasCustomCoords, $customName) {
+                // Determine location name
+                $name = $customName;
+                if (!$name) {
+                    if ($hasCustomCoords) {
+                        try {
+                            $geo = Http::timeout(4)->get('https://api.bigdatacloud.net/data/reverse-geocode-client', [
+                                'latitude' => $lat,
+                                'longitude' => $lon,
+                                'localityLanguage' => 'id',
+                            ])->json();
+
+                            $locality = $geo['locality'] ?? '';
+                            $city = $geo['city'] ?? $geo['principalSubdivision'] ?? '';
+                            if ($locality && $city && strtolower($locality) !== strtolower($city)) {
+                                $name = "{$locality}, {$city}";
+                            } elseif ($city) {
+                                $name = $city;
+                            } elseif ($locality) {
+                                $name = $locality;
+                            } else {
+                                $name = config('services.farm.location_name', 'ASR Farm');
+                            }
+                        } catch (\Throwable $e) {
+                            $name = config('services.farm.location_name', 'ASR Farm');
+                        }
+                    } else {
+                        $name = config('services.farm.location_name', 'ASR Farm');
+                    }
+                }
+
                 $weather = Http::timeout(8)->get('https://api.open-meteo.com/v1/forecast', [
                     'latitude'  => $lat,
                     'longitude' => $lon,
