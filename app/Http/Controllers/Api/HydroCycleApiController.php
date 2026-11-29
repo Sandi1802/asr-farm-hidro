@@ -438,63 +438,75 @@ class HydroCycleApiController extends Controller
         $holeIds = $validated['hole_ids'];
         $count = count($holeIds);
 
-        DB::transaction(function () use ($cycle, $holeIds, $validated, $count) {
-            // Validasi keberadaan lubang aktif di siklus ini
-            $eligibleCount = HydroCycleHole::where('cycle_id', $cycle->id)
-                ->whereIn('hole_id', $holeIds)
-                ->where('status', 'ditanam')
-                ->count();
+        try {
+            DB::transaction(function () use ($cycle, $holeIds, $validated, $count) {
+                // Validasi keberadaan lubang aktif di siklus ini
+                $eligibleCount = HydroCycleHole::where('cycle_id', $cycle->id)
+                    ->whereIn('hole_id', $holeIds)
+                    ->where('status', 'ditanam')
+                    ->count();
 
-            if ($eligibleCount !== $count) {
-                throw new \InvalidArgumentException("Beberapa lubang tidak berstatus aktif pada batch ini.");
-            }
+                if ($eligibleCount !== $count) {
+                    throw new \InvalidArgumentException("Beberapa lubang tidak berstatus aktif pada batch ini.");
+                }
 
-            // Tandai rusak di hydro_cycle_holes
-            HydroCycleHole::where('cycle_id', $cycle->id)
-                ->whereIn('hole_id', $holeIds)
-                ->where('status', 'ditanam')
-                ->update([
-                    'status'        => 'rusak',
-                    'damaged_at'    => now(),
-                    'damage_reason' => $validated['damage_reason'],
-                    'updated_at'    => now(),
+                // Tandai rusak di hydro_cycle_holes
+                HydroCycleHole::where('cycle_id', $cycle->id)
+                    ->whereIn('hole_id', $holeIds)
+                    ->where('status', 'ditanam')
+                    ->update([
+                        'status'        => 'rusak',
+                        'damaged_at'    => now(),
+                        'damage_reason' => $validated['damage_reason'],
+                        'updated_at'    => now(),
+                    ]);
+
+                // Sinkronisasi legacy holes
+                Hole::whereIn('id', $holeIds)->update([
+                    'status'     => 'rusak',
+                    'plant_name' => null,
                 ]);
 
-            // Sinkronisasi legacy holes
-            Hole::whereIn('id', $holeIds)->update([
-                'status'     => 'rusak',
-                'plant_name' => null,
-            ]);
+                // Rekonsiliasi counter siklus
+                $cycle->reconcileCounts();
 
-            // Rekonsiliasi counter siklus
-            $cycle->reconcileCounts();
+                // Log maintenance
+                MaintenanceLog::create([
+                    'loggable_type' => 'App\Models\Rack',
+                    'loggable_id'   => $cycle->rack_id,
+                    'user_id'       => auth()->id() ?? 1,
+                    'action_type'   => 'rusak',
+                    'notes'         => "Tanaman rusak pada batch {$cycle->commodity_name}: {$count} lubang. Penyebab: {$validated['damage_reason']}",
+                    'details'       => [
+                        'cycle_id'      => $cycle->id,
+                        'jumlah'        => $count,
+                        'damage_reason' => $validated['damage_reason'],
+                    ],
+                ]);
+            });
 
-            // Log maintenance
-            MaintenanceLog::create([
-                'loggable_type' => 'App\Models\Rack',
-                'loggable_id'   => $cycle->rack_id,
-                'user_id'       => auth()->id() ?? 1,
-                'action_type'   => 'rusak',
-                'notes'         => "Tanaman rusak pada batch {$cycle->commodity_name}: {$count} lubang. Penyebab: {$validated['damage_reason']}",
-                'details'       => [
-                    'cycle_id'      => $cycle->id,
-                    'jumlah'        => $count,
-                    'damage_reason' => $validated['damage_reason'],
+            $cycle->refresh();
+
+            return response()->json([
+                'success' => true,
+                'message' => "Kerusakan pada {$count} lubang berhasil dicatat.",
+                'data'    => [
+                    'cycle_id'         => $cycle->id,
+                    'damaged_count'    => $count,
+                    'remaining_active' => $cycle->active_holes_count,
+                    'cycle_status'     => $cycle->status,
                 ],
             ]);
-        });
-
-        $cycle->refresh();
-
-        return response()->json([
-            'success' => true,
-            'message' => "Kerusakan pada {$count} lubang berhasil dicatat.",
-            'data'    => [
-                'cycle_id'         => $cycle->id,
-                'damaged_count'    => $count,
-                'remaining_active' => $cycle->active_holes_count,
-                'cycle_status'     => $cycle->status,
-            ],
-        ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mencatat kerusakan: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 }
