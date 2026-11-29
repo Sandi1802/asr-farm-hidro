@@ -105,12 +105,20 @@ class MaintenanceLogController extends Controller
                         ? 'GH ' . $log->loggable->name 
                         : 'Rak ' . $log->loggable->name;
                 }
+                $detailsData = $log->details;
+                if (is_string($detailsData)) {
+                    $decoded = json_decode($detailsData, true);
+                    if (is_array($decoded)) {
+                        $detailsData = $decoded;
+                    }
+                }
+
                 return [
                     'id' => $log->id,
                     'target' => $targetName,
                     'action' => $log->action_type,
                     'notes' => $log->notes,
-                    'details' => $log->details,
+                    'details' => $detailsData ?: [],
                     'created_at' => $log->created_at->format('d M Y, H:i'),
                 ];
             });

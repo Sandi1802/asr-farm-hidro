@@ -27,4 +27,27 @@ class Hole extends Model
     {
         return $this->hasMany(Activity::class);
     }
+
+    public function cycleHoles()
+    {
+        return $this->hasMany(HydroCycleHole::class, 'hole_id');
+    }
+
+    public function activeCycleHole()
+    {
+        return $this->hasOne(HydroCycleHole::class, 'hole_id')->where('status', 'ditanam');
+    }
+
+    public function currentCycle()
+    {
+        return $this->hasOneThrough(HydroPlantingCycle::class, HydroCycleHole::class, 'hole_id', 'id', 'id', 'cycle_id')
+                    ->where('hydro_cycle_holes.status', 'ditanam');
+    }
+
+    public function allCycles()
+    {
+        return $this->belongsToMany(HydroPlantingCycle::class, 'hydro_cycle_holes', 'hole_id', 'cycle_id')
+                    ->withPivot(['status', 'harvested_at', 'damaged_at', 'damage_reason'])
+                    ->withTimestamps();
+    }
 }

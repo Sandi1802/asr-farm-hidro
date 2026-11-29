@@ -39,6 +39,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/greenhouses/{id}', [GreenhouseApiController::class, 'show']);
     Route::get('/racks', [RackApiController::class, 'index']);
     Route::get('/racks/{id}', [RackApiController::class, 'show']);
+
+    // Multi-Batch & Pengukuran Hidroponik (Read-Only)
+    Route::get('/racks/{id}/cycles', [\App\Http\Controllers\Api\HydroCycleApiController::class, 'index']);
+    Route::get('/cycles/{id}', [\App\Http\Controllers\Api\HydroCycleApiController::class, 'show']);
+    Route::get('/racks/{id}/measurements/history', [\App\Http\Controllers\Api\RackMeasurementApiController::class, 'history']);
+    Route::get('/racks/{id}/measurements/latest', [\App\Http\Controllers\Api\RackMeasurementApiController::class, 'latest']);
+
+    // Read-Only QR Info Sheet & Anti-Crash Resolver
+    Route::get('/scan/rack/{id}/info', [\App\Http\Controllers\Api\ScanApiController::class, 'rackInfo']);
+    Route::get('/scan', [\App\Http\Controllers\Api\ScanApiController::class, 'resolveQr']);
         Route::get('/konvensional/dashboard', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'dashboard']);
     Route::get('/konvensional/master-tanaman', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'masterTanaman']);
     Route::get('/konvensional/lahan/{id}', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'detailLahan']);
@@ -74,6 +84,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/racks/{id}/harvest', [RackApiController::class, 'harvest']);
         Route::post('/racks/{id}/damage', [RackApiController::class, 'damage']);
         Route::post('/racks/{id}/note', [RackApiController::class, 'updateNote']);
+        
+        // Multi-Batch & Pengukuran Hidroponik (Write)
+        Route::post('/racks/{id}/measurements', [\App\Http\Controllers\Api\RackMeasurementApiController::class, 'store']);
+        Route::post('/racks/{id}/cycles/plant', [\App\Http\Controllers\Api\HydroCycleApiController::class, 'plant']);
+        Route::post('/cycles/{id}/harvest', [\App\Http\Controllers\Api\HydroCycleApiController::class, 'harvest']);
+        Route::post('/cycles/{id}/damage', [\App\Http\Controllers\Api\HydroCycleApiController::class, 'damage']);
         
         // Holes
         Route::post('/holes/{id}', [HoleApiController::class, 'update']);

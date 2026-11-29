@@ -25,27 +25,50 @@ class RackApiController extends Controller
                 'alerts_count' => 0,
             ];
 
-            $panenLogCounts = \App\Models\MaintenanceLog::where('loggable_type', 'App\Models\Hole')
-                ->where('action_type', 'panen')
+            // Ambil seluruh log panen dan rusak bulan ini (mendukung loggable_type Rack maupun Hole)
+            $currentMonthLogs = \App\Models\MaintenanceLog::whereIn('action_type', ['panen', 'rusak'])
+                ->whereIn('loggable_type', ['App\Models\Rack', 'App\Models\Hole'])
                 ->whereMonth('created_at', now()->month)
                 ->whereYear('created_at', now()->year)
-                ->pluck('loggable_id');
+                ->get(['id', 'loggable_type', 'loggable_id', 'action_type', 'details']);
 
-            $rusakLogCounts = \App\Models\MaintenanceLog::where('loggable_type', 'App\Models\Hole')
-                ->where('action_type', 'rusak')
-                ->whereMonth('created_at', now()->month)
-                ->whereYear('created_at', now()->year)
-                ->pluck('loggable_id');
+            $panenLogs = $currentMonthLogs->where('action_type', 'panen');
+            $rusakLogs = $currentMonthLogs->where('action_type', 'rusak');
 
-            $racksData = $racks->map(function ($rack) use (&$summary, $panenLogCounts, $rusakLogCounts) {
+            $racksData = $racks->map(function ($rack) use (&$summary, $panenLogs, $rusakLogs) {
                 $allHoles = $rack->rows->flatMap->holes;
                 $holeIds = $allHoles->pluck('id');
                 
                 $ditanam = $allHoles->where('status', 'ditanam')->count();
                 $kosong = $allHoles->where('status', 'kosong')->count();
                 
-                $panen = $panenLogCounts->intersect($holeIds)->count();
-                $rusak = $rusakLogCounts->intersect($holeIds)->count();
+                // Hitung total kuantitas panen dan rusak untuk rak ini
+                $rackPanenLogs = $panenLogs->filter(function ($l) use ($rack, $holeIds) {
+                    return ($l->loggable_type === 'App\Models\Rack' && (int)$l->loggable_id === (int)$rack->id)
+                        || ($l->loggable_type === 'App\Models\Hole' && $holeIds->contains($l->loggable_id));
+                });
+                $rackRusakLogs = $rusakLogs->filter(function ($l) use ($rack, $holeIds) {
+                    return ($l->loggable_type === 'App\Models\Rack' && (int)$l->loggable_id === (int)$rack->id)
+                        || ($l->loggable_type === 'App\Models\Hole' && $holeIds->contains($l->loggable_id));
+                });
+
+                $panen = $rackPanenLogs->sum(function ($l) {
+                    $det = is_string($l->details) ? json_decode($l->details, true) : (array) $l->details;
+                    if (isset($det['jumlah']) && is_numeric($det['jumlah'])) {
+                        $qty = (int) $det['jumlah'];
+                        return $qty > 0 ? $qty : 0;
+                    }
+                    return $l->loggable_type === 'App\Models\Hole' ? 1 : 0;
+                });
+
+                $rusak = $rackRusakLogs->sum(function ($l) {
+                    $det = is_string($l->details) ? json_decode($l->details, true) : (array) $l->details;
+                    if (isset($det['jumlah']) && is_numeric($det['jumlah'])) {
+                        $qty = (int) $det['jumlah'];
+                        return $qty > 0 ? $qty : 0;
+                    }
+                    return $l->loggable_type === 'App\Models\Hole' ? 1 : 0;
+                });
 
                 $summary['total_holes'] += $allHoles->count();
                 $summary['ditanam'] += $ditanam;
@@ -114,19 +137,60 @@ class RackApiController extends Controller
             $countKosong = $allHoles->where('status', 'kosong')->count();
             $totalDitanam = $allHoles->where('status', 'ditanam')->count();
             
-            $countPanen = \App\Models\MaintenanceLog::where('loggable_type', 'App\Models\Hole')
-                ->whereIn('loggable_id', $holeIds)
+            // Status Counts & Logs (mendukung loggable_type Rack maupun Hole, menghitung total kuantitas dan event)
+            $panenLogs = \App\Models\MaintenanceLog::where(function($q) use ($rack, $holeIds) {
+                    $q->where(function($q2) use ($rack) {
+                        $q2->where('loggable_type', 'App\Models\Rack')
+                           ->where('loggable_id', $rack->id);
+                    });
+                    if ($holeIds->isNotEmpty()) {
+                        $q->orWhere(function($q2) use ($holeIds) {
+                            $q2->where('loggable_type', 'App\Models\Hole')
+                               ->whereIn('loggable_id', $holeIds);
+                        });
+                    }
+                })
                 ->where('action_type', 'panen')
                 ->whereMonth('created_at', now()->month)
                 ->whereYear('created_at', now()->year)
-                ->count();
-                
-            $countRusak = \App\Models\MaintenanceLog::where('loggable_type', 'App\Models\Hole')
-                ->whereIn('loggable_id', $holeIds)
+                ->get(['id', 'loggable_type', 'details']);
+
+            $countPanenEvents = $panenLogs->count();
+            $countPanen = $panenLogs->sum(function($l) {
+                $det = is_string($l->details) ? json_decode($l->details, true) : (array) $l->details;
+                if (isset($det['jumlah']) && is_numeric($det['jumlah'])) {
+                    $qty = (int) $det['jumlah'];
+                    return $qty > 0 ? $qty : 0;
+                }
+                return $l->loggable_type === 'App\Models\Hole' ? 1 : 0;
+            });
+
+            $rusakLogs = \App\Models\MaintenanceLog::where(function($q) use ($rack, $holeIds) {
+                    $q->where(function($q2) use ($rack) {
+                        $q2->where('loggable_type', 'App\Models\Rack')
+                           ->where('loggable_id', $rack->id);
+                    });
+                    if ($holeIds->isNotEmpty()) {
+                        $q->orWhere(function($q2) use ($holeIds) {
+                            $q2->where('loggable_type', 'App\Models\Hole')
+                               ->whereIn('loggable_id', $holeIds);
+                        });
+                    }
+                })
                 ->where('action_type', 'rusak')
                 ->whereMonth('created_at', now()->month)
                 ->whereYear('created_at', now()->year)
-                ->count();
+                ->get(['id', 'loggable_type', 'details']);
+
+            $countRusakEvents = $rusakLogs->count();
+            $countRusak = $rusakLogs->sum(function($l) {
+                $det = is_string($l->details) ? json_decode($l->details, true) : (array) $l->details;
+                if (isset($det['jumlah']) && is_numeric($det['jumlah'])) {
+                    $qty = (int) $det['jumlah'];
+                    return $qty > 0 ? $qty : 0;
+                }
+                return $l->loggable_type === 'App\Models\Hole' ? 1 : 0;
+            });
 
             // Plants & Batches Summary (Grouped by Plant Name AND Planted Date)
             $defaultGrowthDays = 30;
@@ -149,12 +213,16 @@ class RackApiController extends Controller
                 $plantedAt = $firstHole->planted_at ? Carbon::parse($firstHole->planted_at) : null;
 
                 $pt = $plantTypes->get($plantName);
-                $growthDays = $pt ? ($pt->growth_days ?: $defaultGrowthDays) : $defaultGrowthDays;
+                $totalGrowthDays = $pt ? ($pt->growth_days ?: $defaultGrowthDays) : $defaultGrowthDays;
+                $semaiDays = $pt ? ($pt->semai_days ?: 0) : 0;
+                // Target masa tanam di rak: total pertumbuhan dikurangi masa semai
+                $targetRackDays = max(1, $totalGrowthDays - $semaiDays);
 
-                $ageDays = $plantedAt ? (int) $plantedAt->diffInDays(now()) : 0;
-                $isReady = $plantedAt ? ($ageDays >= $growthDays) : false;
-                $daysRemaining = max(0, $growthDays - $ageDays);
-                $estimatedHarvest = $plantedAt ? $plantedAt->copy()->addDays($growthDays) : null;
+                // Jika tanggal tanam berada di masa depan, umur tanaman diset 0 hari
+                $ageDays = ($plantedAt && !$plantedAt->isFuture()) ? (int) $plantedAt->diffInDays(now()) : 0;
+                $isReady = $plantedAt ? ($ageDays >= $targetRackDays) : false;
+                $daysRemaining = max(0, $targetRackDays - $ageDays);
+                $estimatedHarvest = $plantedAt ? $plantedAt->copy()->addDays($targetRackDays) : null;
                 $count = $holesInBatch->count();
 
                 if ($isReady) {
@@ -171,10 +239,12 @@ class RackApiController extends Controller
                     'day_name' => $plantedAt ? $plantedAt->locale('id')->isoFormat('dddd') : '-',
                     'age_days' => $ageDays,
                     'hst' => $ageDays,
-                    'growth_days' => $growthDays,
+                    'growth_days' => $targetRackDays,
+                    'total_growth_days' => $totalGrowthDays,
+                    'semai_days' => $semaiDays,
                     'days_remaining' => $daysRemaining,
                     'is_ready' => $isReady,
-                    'progress_percent' => $growthDays > 0 ? min(100, (int) round(($ageDays / $growthDays) * 100)) : 100,
+                    'progress_percent' => $targetRackDays > 0 ? min(100, (int) round(($ageDays / $targetRackDays) * 100)) : 100,
                     'estimated_harvest_at' => $estimatedHarvest ? $estimatedHarvest->locale('id')->isoFormat('dddd, D MMMM YYYY') : null,
                     'estimated_harvest_short' => $estimatedHarvest ? $estimatedHarvest->locale('id')->isoFormat('D MMM YYYY') : null,
                 ];
@@ -200,6 +270,7 @@ class RackApiController extends Controller
                     'greenhouse_name' => $rack->greenhouse->name ?? 'GH',
                     'ppm_level' => $rack->ppm_level,
                     'ph_level' => $rack->ph_level,
+                    'suhu' => $rack->suhu !== null ? (float) $rack->suhu : null,
                     'last_drained_at' => $rack->last_drained_at ? Carbon::parse($rack->last_drained_at)->translatedFormat('d M Y') : 'Belum pernah dikuras',
                     'ppm_ph_updated_at' => $rack->ppm_ph_updated_at ? Carbon::parse($rack->ppm_ph_updated_at)->translatedFormat('d M Y, H:i') : 'Belum ada data',
                     'stats' => [
@@ -207,7 +278,9 @@ class RackApiController extends Controller
                         'ditanam' => $totalDitanam,
                         'kosong' => $countKosong,
                         'panen' => $countPanen,
+                        'panen_events' => $countPanenEvents,
                         'rusak' => $countRusak,
+                        'rusak_events' => $countRusakEvents,
                         'siap_panen' => $siapPanenCount,
                     ],
                     'summary_info' => [
@@ -267,28 +340,68 @@ class RackApiController extends Controller
 
             $request->validate([
                 'ppm_level' => 'nullable|numeric',
-                'ph_level' => 'nullable|numeric',
-                'suhu' => 'nullable|numeric'
+                'ppm'       => 'nullable|numeric',
+                'ph_level'  => 'nullable|numeric',
+                'ph'        => 'nullable|numeric',
+                'suhu'      => 'nullable|numeric'
             ]);
 
-            $rack->update([
-                'ppm_level' => $request->ppm_level,
-                'ph_level' => $request->ph_level,
-                'suhu' => $request->suhu,
-                'ppm_ph_updated_at' => now(),
-            ]);
+            $ppmVal = $request->input('ppm_level', $request->input('ppm'));
+            $phVal = $request->input('ph_level', $request->input('ph'));
+            $suhuVal = $request->input('suhu');
 
-            \App\Models\MaintenanceLog::create([
-                'loggable_type' => 'App\Models\Rack',
-                'loggable_id' => $rack->id,
-                'user_id' => auth()->id() ?? 1,
-                'action_type' => 'isi_ab_mix',
-                'notes' => 'Update nutrisi AB Mix',
-                'details' => json_encode([
-                    'ppm' => $request->ppm_level,
-                    'ph' => $request->ph_level
-                ])
-            ]);
+            \Illuminate\Support\Facades\DB::transaction(function () use ($rack, $request, $ppmVal, $phVal, $suhuVal) {
+                $updateData = [
+                    'ppm_ph_updated_at' => now(),
+                ];
+                if ($ppmVal !== null) {
+                    $updateData['ppm_level'] = $ppmVal;
+                }
+                if ($phVal !== null) {
+                    $updateData['ph_level'] = $phVal;
+                }
+                if ($suhuVal !== null) {
+                    $updateData['suhu'] = $suhuVal;
+                }
+
+                $rack->update($updateData);
+
+                $details = [];
+                if ($ppmVal !== null) {
+                    $details['ppm'] = (float) $ppmVal;
+                }
+                if ($phVal !== null) {
+                    $details['ph'] = (float) $phVal;
+                }
+                if ($suhuVal !== null) {
+                    $details['suhu'] = (float) $suhuVal;
+                }
+
+                // Dual-Write 1: Simpan riwayat permanen time-series ke rack_measurements
+                if ($rack->ppm_level !== null && $rack->ph_level !== null) {
+                    \App\Models\RackMeasurement::create([
+                        'rack_id'            => $rack->id,
+                        'rack_name_snapshot' => $rack->name,
+                        'ppm'                => (float) $rack->ppm_level,
+                        'ph'                 => (float) $rack->ph_level,
+                        'suhu'               => $rack->suhu !== null ? (float) $rack->suhu : null,
+                        'measured_at'        => now(),
+                        'recorded_at'        => now(),
+                        'notes'              => 'Update via API ppm-ph' . ($request->filled('notes') ? ': ' . $request->notes : ''),
+                        'created_by'         => auth()->id(),
+                    ]);
+                }
+
+                // Dual-Write 2: Simpan log pemeliharaan (passing array langsung untuk mencegah double-serialization)
+                \App\Models\MaintenanceLog::create([
+                    'loggable_type' => 'App\Models\Rack',
+                    'loggable_id' => $rack->id,
+                    'user_id' => auth()->id() ?? 1,
+                    'action_type' => 'isi_ab_mix',
+                    'notes' => 'Update nutrisi AB Mix' . ($request->filled('suhu') ? ' & Suhu' : ''),
+                    'details' => $details,
+                ]);
+            });
 
             return response()->json(['success' => true, 'message' => 'Sensor berhasil diupdate']);
         } catch (\Exception $e) {
@@ -305,15 +418,17 @@ class RackApiController extends Controller
             $rack = Rack::find($id);
             if (!$rack) return response()->json(['success' => false, 'message' => 'Rack not found'], 404);
 
-            $rack->update(['last_drained_at' => now()]);
-            
-            \App\Models\MaintenanceLog::create([
-                'loggable_type' => 'App\Models\Rack',
-                'loggable_id' => $rack->id,
-                'user_id' => auth()->id() ?? 1,
-                'action_type' => 'kuras_tandon',
-                'notes' => 'Melakukan kuras tandon air nutrisi',
-            ]);
+            \Illuminate\Support\Facades\DB::transaction(function () use ($rack) {
+                $rack->update(['last_drained_at' => now()]);
+                
+                \App\Models\MaintenanceLog::create([
+                    'loggable_type' => 'App\Models\Rack',
+                    'loggable_id' => $rack->id,
+                    'user_id' => auth()->id() ?? 1,
+                    'action_type' => 'kuras_tandon',
+                    'notes' => 'Melakukan kuras tandon air nutrisi',
+                ]);
+            });
 
             return response()->json(['success' => true, 'message' => 'Air rak berhasil dikuras']);
         } catch (\Exception $e) {
@@ -361,21 +476,23 @@ class RackApiController extends Controller
 
             $plantedAt = $request->filled('planted_at') ? \Carbon\Carbon::parse($request->planted_at) : now();
 
-            \App\Models\Hole::whereIn('id', $holeIds)->update([
-                'status' => 'ditanam',
-                'plant_name' => $plantName,
-                'planted_at' => $plantedAt,
-            ]);
-            
-            // Log this action
-            \App\Models\MaintenanceLog::create([
-                'loggable_type' => 'App\Models\Rack',
-                'loggable_id' => $rack->id,
-                'user_id' => auth()->id() ?? 1,
-                'action_type' => 'pindah_tanam',
-                'notes' => 'Pindah tanam ' . $jumlah . ' tanaman ' . $plantName,
-                'details' => json_encode(['jumlah' => $jumlah, 'plant_name' => $plantName])
-            ]);
+            \Illuminate\Support\Facades\DB::transaction(function () use ($holeIds, $plantName, $plantedAt, $rack, $jumlah) {
+                \App\Models\Hole::whereIn('id', $holeIds)->update([
+                    'status' => 'ditanam',
+                    'plant_name' => $plantName,
+                    'planted_at' => $plantedAt,
+                ]);
+                
+                // Log this action
+                \App\Models\MaintenanceLog::create([
+                    'loggable_type' => 'App\Models\Rack',
+                    'loggable_id' => $rack->id,
+                    'user_id' => auth()->id() ?? 1,
+                    'action_type' => 'pindah_tanam',
+                    'notes' => 'Pindah tanam ' . $jumlah . ' tanaman ' . $plantName,
+                    'details' => json_encode(['jumlah' => $jumlah, 'plant_name' => $plantName])
+                ]);
+            });
 
             return response()->json(['success' => true, 'message' => 'Berhasil memindahkan ' . $jumlah . ' tanaman.']);
         } catch (\Exception $e) {
@@ -422,25 +539,27 @@ class RackApiController extends Controller
             $holesToUpdate = $plantedHoles->sortBy('planted_at')->take($jumlah);
             $holeIds = $holesToUpdate->pluck('id')->toArray();
 
-            \App\Models\Hole::whereIn('id', $holeIds)->update([
-                'status' => 'kosong',
-                'plant_name' => null,
-                'planted_at' => null,
-                'harvested_at' => now(),
-            ]);
-            
             $logNote = $plantNameFilter 
                 ? "Panen $jumlah tanaman $plantNameFilter" 
                 : "Panen $jumlah tanaman";
 
-            \App\Models\MaintenanceLog::create([
-                'loggable_type' => 'App\Models\Rack',
-                'loggable_id' => $rack->id,
-                'user_id' => auth()->id() ?? 1,
-                'action_type' => 'panen',
-                'notes' => $logNote,
-                'details' => json_encode(['jumlah' => $jumlah, 'plant_name' => $plantNameFilter])
-            ]);
+            \Illuminate\Support\Facades\DB::transaction(function () use ($holeIds, $rack, $jumlah, $plantNameFilter, $logNote) {
+                \App\Models\Hole::whereIn('id', $holeIds)->update([
+                    'status' => 'kosong',
+                    'plant_name' => null,
+                    'planted_at' => null,
+                    'harvested_at' => now(),
+                ]);
+
+                \App\Models\MaintenanceLog::create([
+                    'loggable_type' => 'App\Models\Rack',
+                    'loggable_id' => $rack->id,
+                    'user_id' => auth()->id() ?? 1,
+                    'action_type' => 'panen',
+                    'notes' => $logNote,
+                    'details' => json_encode(['jumlah' => $jumlah, 'plant_name' => $plantNameFilter])
+                ]);
+            });
 
             return response()->json(['success' => true, 'message' => 'Berhasil memanen ' . $jumlah . ' tanaman.']);
         } catch (\Exception $e) {
@@ -490,37 +609,39 @@ class RackApiController extends Controller
             $holesToUpdate = $plantedHoles->take($jumlah);
             $holeIds = $holesToUpdate->pluck('id')->toArray();
 
-            \App\Models\Hole::whereIn('id', $holeIds)->update([
-                'status' => 'kosong',
-                'plant_name' => null,
-                'planted_at' => null,
-            ]);
-            
-            \App\Models\MaintenanceLog::create([
-                'loggable_type' => 'App\Models\Rack',
-                'loggable_id' => $rack->id,
-                'user_id' => auth()->id() ?? 1,
-                'action_type' => 'rusak',
-                'notes' => 'Lapor rusak ' . $jumlah . ' tanaman ' . ($plantName ?? '') . ': ' . $alasan,
-                'details' => json_encode([
-                    'jumlah' => $jumlah, 
-                    'alasan' => $alasan,
-                    'plant_name' => $plantName,
-                    'catatan' => $catatan
-                ])
-            ]);
+            \Illuminate\Support\Facades\DB::transaction(function () use ($holeIds, $rack, $jumlah, $plantName, $alasan, $catatan) {
+                \App\Models\Hole::whereIn('id', $holeIds)->update([
+                    'status' => 'kosong',
+                    'plant_name' => null,
+                    'planted_at' => null,
+                ]);
+                
+                \App\Models\MaintenanceLog::create([
+                    'loggable_type' => 'App\Models\Rack',
+                    'loggable_id' => $rack->id,
+                    'user_id' => auth()->id() ?? 1,
+                    'action_type' => 'rusak',
+                    'notes' => 'Lapor rusak ' . $jumlah . ' tanaman ' . ($plantName ?? '') . ': ' . $alasan,
+                    'details' => json_encode([
+                        'jumlah' => $jumlah, 
+                        'alasan' => $alasan,
+                        'plant_name' => $plantName,
+                        'catatan' => $catatan
+                    ])
+                ]);
 
-            // Create Damage Note so it shows up on the Web Dashboard
-            \App\Models\DamageNote::create([
-                'user_id' => auth()->id() ?? 1,
-                'plant_name' => $plantName ?? 'Tidak Diketahui',
-                'damage_type' => $alasan,
-                'description' => "Kerusakan $jumlah tanaman. Catatan: " . ($catatan ?? '-'),
-                'severity' => 'sedang',
-                'location' => $rack->greenhouse->name . ' › ' . $rack->name,
-                'damaged_at' => now(),
-                'status' => 'open'
-            ]);
+                // Create Damage Note so it shows up on the Web Dashboard
+                \App\Models\DamageNote::create([
+                    'user_id' => auth()->id() ?? 1,
+                    'plant_name' => $plantName ?? 'Tidak Diketahui',
+                    'damage_type' => $alasan,
+                    'description' => "Kerusakan $jumlah tanaman. Catatan: " . ($catatan ?? '-'),
+                    'severity' => 'sedang',
+                    'location' => optional($rack->greenhouse)->name . ' › ' . $rack->name,
+                    'damaged_at' => now(),
+                    'status' => 'open'
+                ]);
+            });
 
             return response()->json(['success' => true, 'message' => 'Berhasil melaporkan kerusakan ' . $jumlah . ' tanaman.']);
         } catch (\Exception $e) {
