@@ -215,8 +215,8 @@ class RackApiController extends Controller
                 $pt = $plantTypes->get($plantName);
                 $totalGrowthDays = $pt ? ($pt->growth_days ?: $defaultGrowthDays) : $defaultGrowthDays;
                 $semaiDays = $pt ? ($pt->semai_days ?: 0) : 0;
-                // Target masa tanam di rak: total pertumbuhan dikurangi masa semai
-                $targetRackDays = max(1, $totalGrowthDays - $semaiDays);
+                // Target masa tanam di rak (Masa Panen HST)
+                $targetRackDays = $totalGrowthDays;
 
                 // Jika tanggal tanam berada di masa depan, umur tanaman diset 0 hari
                 $ageDays = ($plantedAt && !$plantedAt->isFuture()) ? (int) $plantedAt->diffInDays(now()) : 0;
@@ -297,8 +297,21 @@ class RackApiController extends Controller
                         'masa_panen_hst' => $batchesArray[0]['growth_days'] ?? 35,
                         'hst' => $batchesArray[0]['hst'] ?? 0,
                         'est_tgl_panen' => $batchesArray[0]['estimated_harvest_at'] ?? null,
-                        'lubang_per_kg' => 13,
-                        'est_panen_kg' => $totalDitanam > 0 ? (int) round($totalDitanam / 13) : 0,
+                        'lubang_per_kg' => (function() use ($batchesArray) {
+                            $name = $batchesArray[0]['plant_name'] ?? '';
+                            if (stripos($name, 'selada') !== false) return 5;
+                            if (stripos($name, 'caisim') !== false) return 18;
+                            if (stripos($name, 'baby pakcoy') !== false && stripos($name, '&') === false) return 18;
+                            return 13;
+                        })(),
+                        'est_panen_kg' => (function() use ($batchesArray, $totalDitanam) {
+                            $name = $batchesArray[0]['plant_name'] ?? '';
+                            $lpk = 13;
+                            if (stripos($name, 'selada') !== false) $lpk = 5;
+                            elseif (stripos($name, 'caisim') !== false) $lpk = 18;
+                            elseif (stripos($name, 'baby pakcoy') !== false && stripos($name, '&') === false) $lpk = 18;
+                            return $totalDitanam > 0 ? (int) round($totalDitanam / $lpk) : 0;
+                        })(),
                         'status' => $totalDitanam == 0 ? 'Belum mulai' : ($siapPanenCount > 0 ? 'Selesai' : 'Berjalan'),
                         'siap_panen_count' => $siapPanenCount,
                         'is_siap_panen' => $siapPanenCount > 0,

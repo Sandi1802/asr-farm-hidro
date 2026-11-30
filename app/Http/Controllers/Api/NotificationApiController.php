@@ -66,7 +66,7 @@ class NotificationApiController extends Controller
             ->leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
             ->where('holes.status', 'ditanam')
             ->whereNotNull('holes.planted_at')
-            ->whereRaw("DATE(holes.planted_at + ((COALESCE(plant_types.growth_days, ?) - COALESCE(plant_types.semai_days, 0)) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
+            ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
             ->select('holes.*')
             ->get();
 

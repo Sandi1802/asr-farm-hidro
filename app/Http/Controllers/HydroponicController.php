@@ -97,7 +97,7 @@ $harvestedTotals = [];
         // Siap Panen — per-plant dynamic threshold
         $readyIds = \App\Models\Hole::leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
             ->where('holes.status', 'ditanam')
-            ->whereRaw("DATE(holes.planted_at + ((COALESCE(plant_types.growth_days, ?) - COALESCE(plant_types.semai_days, 0)) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
+            ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
             ->pluck('holes.id');
 
         $readyToHarvestCount = $readyIds->count();
@@ -541,7 +541,7 @@ $harvestedTotals = [];
                 ->leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
                 ->where('holes.status', 'ditanam')
                 ->whereNotNull('holes.planted_at')
-                ->whereRaw("DATE(holes.planted_at + ((COALESCE(plant_types.growth_days, ?) - COALESCE(plant_types.semai_days, 0)) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
+                ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
                 ->select('holes.*')
                 ->get();
             
@@ -673,7 +673,7 @@ $harvestedTotals = [];
             $readyIds = \App\Models\Hole::leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
                 ->where('holes.status', 'ditanam')
                 ->whereNotNull('holes.planted_at')
-                ->whereRaw("DATE(holes.planted_at + ((COALESCE(plant_types.growth_days, ?) - COALESCE(plant_types.semai_days, 0)) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
+                ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
                 ->pluck('holes.id');
             
             $readyToHarvestCount = $readyIds->count();
@@ -902,7 +902,7 @@ $harvestedTotals = [];
             ->leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
             ->where('holes.status', 'ditanam')
             ->whereNotNull('holes.planted_at')
-            ->whereRaw("DATE(holes.planted_at + ((COALESCE(plant_types.growth_days, 30) - COALESCE(plant_types.semai_days, 0)) * INTERVAL '1 day')) <= CURRENT_DATE")
+            ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, 30) * INTERVAL '1 day')) <= CURRENT_DATE")
             ->select(
                 'racks.greenhouse_id',
                 'holes.plant_name',
@@ -950,7 +950,7 @@ $harvestedTotals = [];
             ->where('holes.status', 'ditanam')
             ->where(function($q) {
                 $q->whereNull('holes.planted_at')
-                  ->orWhereRaw("DATE(holes.planted_at + ((COALESCE(plant_types.growth_days, 30) - COALESCE(plant_types.semai_days, 0)) * INTERVAL '1 day')) > CURRENT_DATE");
+                  ->orWhereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, 30) * INTERVAL '1 day')) > CURRENT_DATE");
             })
             ->select(
                 'racks.greenhouse_id',
@@ -1044,7 +1044,7 @@ $harvestedTotals = [];
         })->leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
           ->where('holes.status', 'ditanam')
           ->whereNotNull('holes.planted_at')
-          ->whereRaw("DATE(holes.planted_at + ((COALESCE(plant_types.growth_days, ?) - COALESCE(plant_types.semai_days, 0)) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
+          ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
           ->count();
 
         return view('hydroponics.greenhouse-detail', compact('greenhouse', 'totalHoles', 'harvestedHoles', 'damagedHoles', 'readyToHarvestCount'));
@@ -1472,7 +1472,7 @@ $harvestedTotals = [];
             ->leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
             ->where('holes.status', 'ditanam')
             ->whereNotNull('holes.planted_at')
-            ->whereRaw("DATE(holes.planted_at + ((COALESCE(plant_types.growth_days, ?) - COALESCE(plant_types.semai_days, 0)) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
+            ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
             ->select('holes.*')
             ->get();
 
@@ -1515,7 +1515,7 @@ $harvestedTotals = [];
         $readyHoles = \App\Models\Hole::leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
             ->where('holes.status', 'ditanam')
             ->whereNotNull('holes.planted_at')
-            ->whereRaw("DATE(holes.planted_at + ((COALESCE(plant_types.growth_days, ?) - COALESCE(plant_types.semai_days, 0)) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
+            ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
             ->select('holes.plant_name')
             ->get();
 
