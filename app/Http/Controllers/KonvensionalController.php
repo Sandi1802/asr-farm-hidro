@@ -3,11 +3,17 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use App\Models\KonvenLahanV2;
+use App\Models\KonvenBedenganV2;
+use App\Models\KonvenLubangTanamV2;
+use App\Models\KonvenPerawatanV2;
+use App\Models\KonvenTanamLogV2;
+use App\Models\KonvenTanaman;
 use App\Models\Lahan;
 use App\Models\Bedengan;
 use App\Models\TitikTanam;
-use App\Models\Pemupukan;
-use App\Models\Penyemprotan;
 use App\Models\BibitKonvensional;
 
 class KonvensionalController extends Controller
@@ -15,103 +21,116 @@ class KonvensionalController extends Controller
     public function dashboard()
     {
         // 1. Kapasitas & Aset (V2)
-        $totalLahan = \App\Models\KonvenLahanV2::count();
-        $totalBedengan = \App\Models\KonvenBedenganV2::count();
-        $totalTitik = \App\Models\KonvenLubangTanamV2::count();
-        $idleHolesCount = \App\Models\KonvenLubangTanamV2::where('status', 'kosong')
+        $totalLahan = KonvenLahanV2::count();
+        $totalBedengan = KonvenBedenganV2::count();
+        $totalTitik = KonvenLubangTanamV2::count();
+        $idleHolesCount = KonvenLubangTanamV2::where('status', 'kosong')
             ->where('updated_at', '<=', now()->subDays(5))
             ->count();
 
-        $titikKosong = \App\Models\KonvenLubangTanamV2::where('status', 'kosong')->count();
+        $titikKosong = KonvenLubangTanamV2::where('status', 'kosong')->count();
 
-        // 2. Status Produksi (V2)
-        $titikTerisi = \App\Models\KonvenLubangTanamV2::where('status', 'ditanam')->count();
-        
-        $totalJenisBibit = \App\Models\BibitKonvensional::count(); // Master lama
-        $rataPanenBibit = \App\Models\BibitKonvensional::avg('estimasi_panen_hari') ?? 0;
+        // 2. Status Produksi (V2 + Master Tanaman konven_tanaman)
+        $titikTerisi = KonvenLubangTanamV2::where('status', 'ditanam')->count();
 
-        $siapPanen = \App\Models\KonvenLubangTanamV2::where('status', 'ditanam')
+        $totalJenisBibit = KonvenTanaman::count();
+        $rataPanenBibit = KonvenTanaman::avg('lama_hari_ke_panen') ?? 0;
+
+        $siapPanen = KonvenLubangTanamV2::where('status', 'ditanam')
             ->whereNotNull('estimated_harvest_at')
             ->whereDate('estimated_harvest_at', '<=', now())
             ->count();
 
-        $panenBulanIni = \App\Models\KonvenLubangTanamV2::where('status', 'panen')
-            ->whereMonth('harvested_at', now()->month)
-            ->whereYear('harvested_at', now()->year)
+        $panenBulanIni = KonvenTanamLogV2::where('action_type', 'panen')
+            ->whereMonth('created_at', now()->month)
+            ->whereYear('created_at', now()->year)
             ->count();
+        if ($panenBulanIni === 0) {
+            $panenBulanIni = KonvenLubangTanamV2::where('status', 'panen')
+                ->whereMonth('harvested_at', now()->month)
+                ->whereYear('harvested_at', now()->year)
+                ->count();
+        }
 
-        // 3. Perawatan & Kendala (V2)
-        $gagalPanen = \App\Models\KonvenLubangTanamV2::where('status', 'rusak')->count();
+        // 3. Perawatan & Kendala (V2 konven_perawatans)
+        $gagalPanen = KonvenLubangTanamV2::where('status', 'rusak')->count();
 
-        $pemupukanBulanIni = \App\Models\Pemupukan::whereMonth('tanggal', now()->month)
+        $pemupukanBulanIni = KonvenPerawatanV2::where('jenis', 'pemupukan')
+            ->whereMonth('tanggal', now()->month)
             ->whereYear('tanggal', now()->year)
             ->count();
 
-        $penyemprotanBulanIni = \App\Models\Penyemprotan::whereMonth('tanggal', now()->month)
+        $penyemprotanBulanIni = KonvenPerawatanV2::where('jenis', 'penyemprotan')
+            ->whereMonth('tanggal', now()->month)
             ->whereYear('tanggal', now()->year)
             ->count();
 
         // Chart Keterisian (V2)
         $chartKeterisian = ['labels' => [], 'terisi' => [], 'kosong' => []];
-        $lahans = \App\Models\KonvenLahanV2::all();
-        
+        $lahans = KonvenLahanV2::orderBy('nama')->get();
+
         foreach ($lahans as $lahan) {
             $chartKeterisian['labels'][] = $lahan->nama;
-            
-            // Get all hole counts for this lahan
-            $terisi = \Illuminate\Support\Facades\DB::table('konven_lubang_tanams')
+
+            $stats = DB::table('konven_lubang_tanams')
                 ->join('konven_bedengans', 'konven_lubang_tanams.bedengan_id', '=', 'konven_bedengans.id')
                 ->join('konven_zonas', 'konven_bedengans.zona_id', '=', 'konven_zonas.id')
                 ->join('konven_kodes', 'konven_zonas.kode_id', '=', 'konven_kodes.id')
-                ->where('konven_kodes.lahan_id', $lahan->id)
-                ->where('konven_lubang_tanams.status', 'ditanam')
-                ->count();
-                
-            $kosong = \Illuminate\Support\Facades\DB::table('konven_lubang_tanams')
-                ->join('konven_bedengans', 'konven_lubang_tanams.bedengan_id', '=', 'konven_bedengans.id')
-                ->join('konven_zonas', 'konven_bedengans.zona_id', '=', 'konven_zonas.id')
-                ->join('konven_kodes', 'konven_zonas.kode_id', '=', 'konven_kodes.id')
-                ->where('konven_kodes.lahan_id', $lahan->id)
-                ->where('konven_lubang_tanams.status', 'kosong')
-                ->count();
-                
-            $chartKeterisian['terisi'][] = $terisi;
-            $chartKeterisian['kosong'][] = $kosong;
+                ->leftJoin('konven_posisis', 'konven_kodes.posisi_id', '=', 'konven_posisis.id')
+                ->where(function ($q) use ($lahan) {
+                    $q->where('konven_kodes.lahan_id', $lahan->id)
+                      ->orWhere('konven_posisis.lahan_id', $lahan->id);
+                })
+                ->selectRaw("
+                    SUM(CASE WHEN konven_lubang_tanams.status = 'ditanam' THEN 1 ELSE 0 END) as terisi,
+                    SUM(CASE WHEN konven_lubang_tanams.status = 'kosong' THEN 1 ELSE 0 END) as kosong
+                ")
+                ->first();
+
+            $chartKeterisian['terisi'][] = (int) ($stats->terisi ?? 0);
+            $chartKeterisian['kosong'][] = (int) ($stats->kosong ?? 0);
         }
 
-        // Chart Perawatan (Old Data)
+        // Chart Perawatan (V2 konven_perawatans)
         $chartPerawatan = ['labels' => [], 'pemupukan' => [], 'penyemprotan' => []];
         for ($i = 3; $i >= 0; $i--) {
             $startDate = now()->subWeeks($i)->startOfWeek();
             $endDate = now()->subWeeks($i)->endOfWeek();
             $label = $startDate->format('d M') . ' - ' . $endDate->format('d M');
-            
+
             $chartPerawatan['labels'][] = $label;
-            $chartPerawatan['pemupukan'][] = \App\Models\Pemupukan::whereBetween('tanggal', [$startDate, $endDate])->count();
-            $chartPerawatan['penyemprotan'][] = \App\Models\Penyemprotan::whereBetween('tanggal', [$startDate, $endDate])->count();
+            $chartPerawatan['pemupukan'][] = KonvenPerawatanV2::where('jenis', 'pemupukan')->whereBetween('tanggal', [$startDate->toDateString(), $endDate->toDateString()])->count();
+            $chartPerawatan['penyemprotan'][] = KonvenPerawatanV2::where('jenis', 'penyemprotan')->whereBetween('tanggal', [$startDate->toDateString(), $endDate->toDateString()])->count();
         }
 
         // Top Tanam & Top Panen (V2 Tumpang Sari Support)
-        $allTanam = \Illuminate\Support\Facades\DB::table('konven_lubang_tanams')
-            ->whereNotNull('plant_name')->where('plant_name', '!=', '')
+        $allTanam = DB::table('konven_lubang_tanams')
+            ->where('status', 'ditanam')
+            ->whereNotNull('plant_name')
+            ->where('plant_name', '!=', '')
             ->get();
-        
+
         $tanamCounts = [];
-        $panenCounts = [];
         foreach ($allTanam as $row) {
-            // Fix issue where duplicate plants in same hole were counted twice
             $plants = array_unique(array_filter(array_map('trim', explode(',', $row->plant_name))));
             foreach ($plants as $p) {
-                if (!isset($tanamCounts[$p])) $tanamCounts[$p] = 0;
-                $tanamCounts[$p]++;
-
-                if ($row->status === 'panen') {
-                    if (!isset($panenCounts[$p])) $panenCounts[$p] = 0;
-                    $panenCounts[$p]++;
-                }
+                $tanamCounts[$p] = ($tanamCounts[$p] ?? 0) + 1;
             }
         }
-        
+
+        $panenCounts = [];
+        $allPanenLogs = DB::table('konven_tanam_logs')
+            ->where('action_type', 'panen')
+            ->whereNotNull('plant_name')
+            ->where('plant_name', '!=', '')
+            ->get();
+        foreach ($allPanenLogs as $row) {
+            $plants = array_unique(array_filter(array_map('trim', explode(',', $row->plant_name))));
+            foreach ($plants as $p) {
+                $panenCounts[$p] = ($panenCounts[$p] ?? 0) + 1;
+            }
+        }
+
         arsort($tanamCounts);
         $topTanamList = array_slice($tanamCounts, 0, 8);
         $chartTopTanam = [
@@ -130,13 +149,13 @@ class KonvensionalController extends Controller
         $calendarData = [];
 
         // Penanaman
-        $tanamGroups = \Illuminate\Support\Facades\DB::table('konven_lubang_tanams')
+        $tanamGroups = DB::table('konven_lubang_tanams')
             ->where('status', 'ditanam')
             ->whereNotNull('planted_at')
-            ->select(\Illuminate\Support\Facades\DB::raw('DATE(planted_at) as date'), 'plant_name', \Illuminate\Support\Facades\DB::raw('COUNT(*) as count'))
-            ->groupBy(\Illuminate\Support\Facades\DB::raw('DATE(planted_at)'), 'plant_name')
+            ->select(DB::raw('DATE(planted_at) as date'), 'plant_name', DB::raw('COUNT(*) as count'))
+            ->groupBy(DB::raw('DATE(planted_at)'), 'plant_name')
             ->get();
-            
+
         foreach ($tanamGroups as $g) {
             $date = $g->date;
             if (!isset($calendarData[$date])) $calendarData[$date] = [];
@@ -146,15 +165,15 @@ class KonvensionalController extends Controller
                 'hole_count' => $g->count
             ];
         }
-        
-        // Panen
-        $panenGroups = \Illuminate\Support\Facades\DB::table('konven_lubang_tanams')
+
+        // Estimasi Panen
+        $panenGroups = DB::table('konven_lubang_tanams')
             ->where('status', 'ditanam')
             ->whereNotNull('estimated_harvest_at')
-            ->select(\Illuminate\Support\Facades\DB::raw('DATE(estimated_harvest_at) as date'), 'plant_name', \Illuminate\Support\Facades\DB::raw('COUNT(*) as count'))
-            ->groupBy(\Illuminate\Support\Facades\DB::raw('DATE(estimated_harvest_at)'), 'plant_name')
+            ->select(DB::raw('DATE(estimated_harvest_at) as date'), 'plant_name', DB::raw('COUNT(*) as count'))
+            ->groupBy(DB::raw('DATE(estimated_harvest_at)'), 'plant_name')
             ->get();
-            
+
         foreach ($panenGroups as $g) {
             $date = $g->date;
             if (!isset($calendarData[$date])) $calendarData[$date] = [];
@@ -164,27 +183,19 @@ class KonvensionalController extends Controller
                 'hole_count' => $g->count
             ];
         }
-        
-        // Pemupukan (Old Data)
-        $pemupukans = \App\Models\Pemupukan::whereNotNull('tanggal')->get();
-        foreach ($pemupukans as $p) {
+
+        // Perawatan V2 (Pemupukan & Penyemprotan)
+        $perawatans = KonvenPerawatanV2::with(['bedengan.zona.kode.lahan'])
+            ->whereNotNull('tanggal')
+            ->get();
+        foreach ($perawatans as $p) {
             $date = \Carbon\Carbon::parse($p->tanggal)->format('Y-m-d');
             if (!isset($calendarData[$date])) $calendarData[$date] = [];
+            $lokasi = optional(optional(optional(optional($p->bedengan)->zona)->kode)->lahan)->nama;
+            $labelJenis = $p->jenis === 'pemupukan' ? 'Pemupukan ' : 'Penyemprotan ';
             $calendarData[$date][] = [
                 'type' => 'custom',
-                'gh_name' => 'Pemupukan ' . ($p->jenis_pupuk ?: ''),
-                'hole_count' => 0
-            ];
-        }
-        
-        // Penyemprotan (Old Data)
-        $penyemprotans = \App\Models\Penyemprotan::whereNotNull('tanggal')->get();
-        foreach ($penyemprotans as $p) {
-            $date = \Carbon\Carbon::parse($p->tanggal)->format('Y-m-d');
-            if (!isset($calendarData[$date])) $calendarData[$date] = [];
-            $calendarData[$date][] = [
-                'type' => 'custom',
-                'gh_name' => 'Penyemprotan ' . ($p->jenis_obat ?: ''),
+                'gh_name' => $labelJenis . ($p->nama_bahan ?: '') . ($lokasi ? " ({$lokasi})" : ''),
                 'hole_count' => 0
             ];
         }
@@ -227,11 +238,11 @@ class KonvensionalController extends Controller
                 break;
         }
 
-        $panenBulanIni = \App\Models\KonvenLubangTanamV2::where('status', 'panen')->whereBetween('harvested_at', [$start, $end])->count();
-        $gagalPanen = \App\Models\KonvenLubangTanamV2::where('status', 'rusak')->whereBetween('updated_at', [$start, $end])->count();
-        $pemupukanCount = \App\Models\Pemupukan::whereBetween('tanggal', [$start, $end])->count();
-        $penyemprotanCount = \App\Models\Penyemprotan::whereBetween('tanggal', [$start, $end])->count();
-        $titikDitanam = \App\Models\KonvenLubangTanamV2::where('status', 'ditanam')->whereBetween('planted_at', [$start, $end])->count();
+        $panenBulanIni = KonvenTanamLogV2::where('action_type', 'panen')->whereBetween('created_at', [$start, $end])->count();
+        $gagalPanen = KonvenTanamLogV2::where('action_type', 'rusak')->whereBetween('created_at', [$start, $end])->count();
+        $pemupukanCount = KonvenPerawatanV2::where('jenis', 'pemupukan')->whereBetween('tanggal', [$start->toDateString(), $end->toDateString()])->count();
+        $penyemprotanCount = KonvenPerawatanV2::where('jenis', 'penyemprotan')->whereBetween('tanggal', [$start->toDateString(), $end->toDateString()])->count();
+        $titikDitanam = KonvenLubangTanamV2::where('status', 'ditanam')->whereBetween('planted_at', [$start->toDateString(), $end->toDateString()])->count();
 
         return response()->json([
             'period_label' => $periodLabel,
@@ -436,41 +447,153 @@ public function lahanIndex()
         return back()->with('success', 'Bibit berhasil dihapus');
     }
     
+    private function getV2LahansWithBedengan()
+    {
+        $lahans = KonvenLahanV2::with([
+            'kodes.zonas.bedengans' => fn($q) => $q->orderBy('nomor'),
+            'posisis.kodes.zonas.bedengans' => fn($q) => $q->orderBy('nomor'),
+        ])->orderBy('nama')->get();
+
+        return $lahans->map(function ($lahan) {
+            $bedengans = [];
+            $seenIds = [];
+
+            foreach ($lahan->kodes as $kode) {
+                foreach ($kode->zonas as $zona) {
+                    foreach ($zona->bedengans as $b) {
+                        if (isset($seenIds[$b->id])) continue;
+                        $seenIds[$b->id] = true;
+                        $bedengans[] = [
+                            'id' => $b->id,
+                            'label' => "{$kode->kode} - {$zona->nama} - Bedengan #{$b->nomor}" . ($b->nama_display ? " ({$b->nama_display})" : ''),
+                        ];
+                    }
+                }
+            }
+            foreach ($lahan->posisis as $pos) {
+                foreach ($pos->kodes as $kode) {
+                    foreach ($kode->zonas as $zona) {
+                        foreach ($zona->bedengans as $b) {
+                            if (isset($seenIds[$b->id])) continue;
+                            $seenIds[$b->id] = true;
+                            $bedengans[] = [
+                                'id' => $b->id,
+                                'label' => "{$kode->kode} - {$zona->nama} - Bedengan #{$b->nomor}" . ($b->nama_display ? " ({$b->nama_display})" : ''),
+                            ];
+                        }
+                    }
+                }
+            }
+
+            return [
+                'id' => $lahan->id,
+                'nama' => $lahan->nama,
+                'bedengans' => $bedengans,
+            ];
+        })->values();
+    }
+
+    private function storePerawatanV2(Request $request, string $jenis)
+    {
+        $namaBahan = $request->input('nama_bahan') ?: $request->input('nama_pupuk') ?: $request->input('nama_obat');
+        $request->merge(['nama_bahan' => $namaBahan]);
+
+        $request->validate([
+            'lahan_id'     => 'required|exists:konven_lahans,id',
+            'bedengan_id'  => 'nullable|exists:konven_bedengans,id',
+            'nama_bahan'   => 'required|string|max:150',
+            'dosis'        => 'required|string|max:150',
+            'tanggal'      => 'required|date',
+            'keterangan'   => 'nullable|string|max:255',
+            'alasan'       => 'nullable|string|max:255',
+            'nama_pekerja' => 'nullable|string|max:100',
+        ]);
+
+        $ketParts = array_filter([
+            $request->input('alasan'),
+            $request->input('keterangan'),
+            $request->filled('nama_pekerja') ? 'Pekerja: ' . $request->input('nama_pekerja') : null,
+        ]);
+        $keterangan = !empty($ketParts) ? implode(' | ', $ketParts) : null;
+
+        if ($request->filled('bedengan_id')) {
+            $bedenganIds = [(int) $request->bedengan_id];
+        } else {
+            $bedenganIds = DB::table('konven_bedengans')
+                ->join('konven_zonas', 'konven_bedengans.zona_id', '=', 'konven_zonas.id')
+                ->join('konven_kodes', 'konven_zonas.kode_id', '=', 'konven_kodes.id')
+                ->leftJoin('konven_posisis', 'konven_kodes.posisi_id', '=', 'konven_posisis.id')
+                ->where(function ($q) use ($request) {
+                    $q->where('konven_kodes.lahan_id', $request->lahan_id)
+                      ->orWhere('konven_posisis.lahan_id', $request->lahan_id);
+                })
+                ->pluck('konven_bedengans.id')
+                ->toArray();
+        }
+
+        if (empty($bedenganIds)) {
+            return back()->with('error', 'Lahan yang dipilih belum memiliki bedengan. Tambahkan bedengan terlebih dahulu di Manajemen Lahan.');
+        }
+
+        DB::transaction(function () use ($bedenganIds, $jenis, $request, $keterangan) {
+            foreach ($bedenganIds as $bid) {
+                KonvenPerawatanV2::create([
+                    'bedengan_id' => $bid,
+                    'jenis'       => $jenis,
+                    'nama_bahan'  => $request->nama_bahan,
+                    'dosis'       => $request->dosis,
+                    'tanggal'     => $request->tanggal,
+                    'keterangan'  => $keterangan,
+                    'created_by'  => Auth::id(),
+                ]);
+            }
+        });
+
+        $label = $jenis === 'pemupukan' ? 'Pemupukan' : 'Penyemprotan';
+        return back()->with('success', "Catatan {$label} berhasil disimpan (" . count($bedenganIds) . ' bedengan).');
+    }
+
     public function pemupukanIndex()
     {
-        $pemupukan = Pemupukan::with(['lahan', 'bedengan'])->orderBy('tanggal', 'desc')->get();
-        $lahans = Lahan::with('bedengan')->get();
+        $pemupukan = KonvenPerawatanV2::with(['bedengan.zona.kode.lahan', 'bedengan.zona.kode.posisi.lahan', 'creator'])
+            ->where('jenis', 'pemupukan')
+            ->orderByDesc('tanggal')
+            ->orderByDesc('id')
+            ->get();
+        $lahans = $this->getV2LahansWithBedengan();
         return view('konvensional.pemupukan', compact('pemupukan', 'lahans'));
     }
-    
+
     public function pemupukanStore(Request $request)
     {
-        Pemupukan::create($request->all());
-        return back()->with('success', 'Catatan Pemupukan ditambahkan');
+        return $this->storePerawatanV2($request, 'pemupukan');
     }
-    
+
     public function pemupukanDestroy($id)
     {
-        Pemupukan::destroy($id);
+        KonvenPerawatanV2::where('jenis', 'pemupukan')->findOrFail($id)->delete();
         return back()->with('success', 'Catatan Pemupukan dihapus');
     }
-    
+
     public function penyemprotanIndex()
     {
-        $penyemprotan = Penyemprotan::with(['lahan', 'bedengan'])->orderBy('tanggal', 'desc')->get();
-        $lahans = Lahan::with('bedengan')->get();
+        $penyemprotan = KonvenPerawatanV2::with(['bedengan.zona.kode.lahan', 'bedengan.zona.kode.posisi.lahan', 'creator'])
+            ->where('jenis', 'penyemprotan')
+            ->orderByDesc('tanggal')
+            ->orderByDesc('id')
+            ->get();
+        $lahans = $this->getV2LahansWithBedengan();
         return view('konvensional.penyemprotan', compact('penyemprotan', 'lahans'));
     }
-    
+
     public function penyemprotanStore(Request $request)
     {
-        Penyemprotan::create($request->all());
-        return back()->with('success', 'Catatan Penyemprotan ditambahkan');
+        return $this->storePerawatanV2($request, 'penyemprotan');
     }
-    
+
     public function penyemprotanDestroy($id)
     {
-        Penyemprotan::destroy($id);
+        KonvenPerawatanV2::where('jenis', 'penyemprotan')->findOrFail($id)->delete();
         return back()->with('success', 'Catatan Penyemprotan dihapus');
     }
 }

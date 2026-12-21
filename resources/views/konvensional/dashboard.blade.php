@@ -48,7 +48,7 @@
 
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:-0.75rem; flex-wrap: wrap; gap: 0.75rem;">
         <h2 style="font-size:1.15rem;font-weight:800;color:var(--text-main);display:flex;align-items:center;gap:0.5rem;margin:0; letter-spacing:-0.3px;">
-            <i class="ph ph-squares-four" style="color:var(--asr-green);"></i> <span id="summaryKonvTitle">Ringkasan Global Konvensional(Fitur Sedang Dalam Pengerjaan)</span>
+            <i class="ph ph-squares-four" style="color:var(--asr-green);"></i> <span id="summaryKonvTitle">Ringkasan Global Konvensional</span>
         </h2>
         <div style="display: flex; gap: 0.25rem; background: var(--bg-main); border-radius: 10px; padding: 4px; border: 1px solid var(--border-color);">
             <button onclick="switchPeriodKonv('year', this)" class="period-tab-k" style="border:none; background:transparent; padding:0.4rem 0.85rem; border-radius:7px; font-size:0.78rem; font-weight:700; color:var(--text-muted); cursor:pointer; transition:all 0.2s; font-family:inherit;">Tahun Ini</button>
@@ -68,7 +68,7 @@
               <p style="margin: 0.2rem 0 0; color: #b91c1c; font-size: 0.85rem;">Terdapat <strong>{{ $idleHolesCount }} lubang tanam</strong> yang kosong lebih dari 5 hari. Segera rencanakan penanaman.</p>
           </div>
       </div>
-      <a href="{{ route('konvensional.lahan') }}" style="background: #ef4444; color: white; padding: 0.5rem 1rem; border-radius: 6px; text-decoration: none; font-size: 0.85rem; font-weight: 600;">Lihat Lahan</a>
+      <a href="{{ route('konven.v2.lahan') }}" style="background: #ef4444; color: white; padding: 0.5rem 1rem; border-radius: 6px; text-decoration: none; font-size: 0.85rem; font-weight: 600;">Lihat Lahan</a>
   </div>
   @endif
 
@@ -76,14 +76,14 @@
         @php
         $combinedStats = [
             // Baris 1: Kapasitas & Aset
-            ['label' => 'Total Lahan', 'value' => $totalLahan . ' Lahan', 'icon' => 'ph-mountains', 'class' => 'sbc-dark-green', 'link' => '/konvensional/lahan'],
-            ['label' => 'Total Bedengan', 'value' => $totalBedengan . ' Bedengan', 'icon' => 'ph-rows', 'class' => 'sbc-mid-green'],
+            ['label' => 'Total Lahan', 'value' => $totalLahan . ' Lahan', 'icon' => 'ph-mountains', 'class' => 'sbc-dark-green', 'link' => route('konven.v2.lahan')],
+            ['label' => 'Total Bedengan', 'value' => $totalBedengan . ' Bedengan', 'icon' => 'ph-rows', 'class' => 'sbc-mid-green', 'link' => route('konven.v2.lahan')],
             ['label' => 'Total Titik Tanam', 'value' => number_format($totalTitik,0,',','.'), 'icon' => 'ph-circle-dashed', 'class' => 'sbc-slate-farm', 'sub' => 'Kapasitas maksimal'],
             ['label' => 'Titik Kosong', 'value' => number_format($titikKosong,0,',','.'), 'icon' => 'ph-warning-circle', 'class' => 'sbc-rust', 'sub' => 'Belum ditanami'],
             
             // Baris 2: Status Produksi
             ['label' => 'Titik Terisi', 'value' => number_format($titikTerisi,0,',','.'), 'icon' => 'ph-plant', 'class' => 'sbc-teal-farm', 'sub' => 'Sedang ditanam'],
-            ['label' => 'Total Jenis Bibit', 'value' => $totalJenisBibit . ' Jenis', 'icon' => 'ph-seedling', 'class' => 'sbc-olive', 'link' => '/konvensional/bibit'],
+            ['label' => 'Master Tanaman', 'value' => $totalJenisBibit . ' Jenis', 'icon' => 'ph-seedling', 'class' => 'sbc-olive', 'link' => '/konvensional/kebun/master-tanaman'],
             ['label' => 'Siap Panen', 'value' => number_format($siapPanen,0,',','.'), 'icon' => 'ph-trophy', 'class' => 'sbc-gold', 'sub' => 'Sudah masuk masa panen'],
             ['id' => 'kv-panen', 'label' => 'Panen Bulan Ini', 'value' => number_format($panenBulanIni,0,',','.'), 'icon' => 'ph-basket', 'class' => 'sbc-gold'],
             

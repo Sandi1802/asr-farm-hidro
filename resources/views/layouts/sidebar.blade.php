@@ -92,7 +92,7 @@
             </div>
             
             <div class="nav-submenu {{ $konvensionalActive ? 'open' : '' }}">
-                <a href="{{ route('konven.v2.lahan') }}" class="submenu-item {{ request()->is('konvensional/v2*') ? 'active' : '' }}">
+                <a href="{{ route('konven.v2.lahan') }}" class="submenu-item {{ request()->is('konvensional/v2/lahan*') || request()->is('konvensional/v2/kode*') || request()->is('konvensional/v2/zona*') || request()->is('konvensional/v2/bedengan*') || request()->is('konvensional/v2/posisi*') ? 'active' : '' }}">
                     <i class="ph ph-map-trifold" style="margin-right: 0.5rem; font-size: 1.1rem;"></i> Manajemen Lahan
                 </a>
                 <a href="{{ route('konvensional.pemupukan') }}" class="submenu-item {{ request()->is('konvensional/pemupukan*') ? 'active' : '' }}">
@@ -101,6 +101,9 @@
                 <a href="{{ route('konvensional.penyemprotan') }}" class="submenu-item {{ request()->is('konvensional/penyemprotan*') ? 'active' : '' }}">
                     <i class="ph ph-drop" style="margin-right: 0.5rem; font-size: 1.1rem;"></i> Jadwal Penyemprotan
                 </a>
+                <a href="{{ route('konven.v2.logs') }}" class="submenu-item {{ request()->is('konvensional/v2/logs*') ? 'active' : '' }}">
+                    <i class="ph ph-clipboard-text" style="margin-right: 0.5rem; font-size: 1.1rem;"></i> Laporan Aktivitas
+                </a>
             </div>
             @endif
 
@@ -108,7 +111,7 @@
                 $paprikaActive = request()->is('paprika/*') && !request()->is('paprika/dashboard');
             @endphp
             {{-- Paprika Dropdown --}}
-            @if(in_array(Auth::user()?->role_agri, ['it_admin', 'atasan', 'produksi', 'produksi_paprika', 'packing', 'keuangan', 'pemasaran']))
+            @if(in_array(Auth::user()?->role_agri, ['it_admin', 'atasan', 'produksi', 'produksi_paprika', 'kepala_produksi', 'packing', 'keuangan', 'pemasaran']))
             <div class="nav-item nav-dropdown {{ $paprikaActive ? 'active' : '' }}" onclick="toggleDropdown(this)" style="margin-top: 1rem;">
                 <div style="display: flex; align-items: center;">
                     <i class="ph ph-tree"></i>
@@ -118,17 +121,17 @@
             </div>
             
             <div class="nav-submenu {{ $paprikaActive ? 'open' : '' }}">
-                <a href="/paprika/v2" class="submenu-item {{ request()->is('paprika/v2*') ? 'active' : '' }}">
-                    <i class="ph ph-tree" style="margin-right: 0.5rem; font-size: 1.1rem;"></i> Paprika V2
-                </a>
-                <a href="/paprika/greenhouses" class="submenu-item {{ request()->is('paprika/greenhouses*') ? 'active' : '' }}">
-                    <i class="ph ph-house-line" style="margin-right: 0.5rem; font-size: 1.1rem;"></i> Greenhouse Paprika
+                <a href="/paprika/v2" class="submenu-item {{ (request()->is('paprika/v2') || request()->is('paprika/v2/gh*') || request()->is('paprika/v2/baris*')) ? 'active' : '' }}">
+                    <i class="ph ph-house-line" style="margin-right: 0.5rem; font-size: 1.1rem;"></i> Manajemen GH &amp; Pot
                 </a>
                 <a href="/paprika/pemupukan" class="submenu-item {{ request()->is('paprika/pemupukan*') ? 'active' : '' }}">
                     <i class="ph ph-flask" style="margin-right: 0.5rem; font-size: 1.1rem;"></i> Pemupukan
                 </a>
                 <a href="/paprika/penyemprotan" class="submenu-item {{ request()->is('paprika/penyemprotan*') ? 'active' : '' }}">
                     <i class="ph ph-drop" style="margin-right: 0.5rem; font-size: 1.1rem;"></i> Penyemprotan
+                </a>
+                <a href="/paprika/v2/logs" class="submenu-item {{ request()->is('paprika/v2/logs*') ? 'active' : '' }}">
+                    <i class="ph ph-clock-counter-clockwise" style="margin-right: 0.5rem; font-size: 1.1rem;"></i> Riwayat Aktivitas
                 </a>
             </div>
             @endif

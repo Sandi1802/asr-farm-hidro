@@ -8,6 +8,7 @@ use App\Models\KonvenZonaV2;
 use App\Models\KonvenBedenganV2;
 use App\Models\KonvenLubangTanamV2;
 use App\Models\KonvenPerawatanV2;
+use App\Models\KonvenTanaman;
 use App\Models\KonvenTanamLogV2;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
@@ -76,12 +77,14 @@ class MobileKonvenController extends Controller
         ]);
 
         $bedengan = KonvenBedenganV2::findOrFail($id);
-        $plantName = $request->plant_name_1;
-        if (!empty($request->plant_name_2)) {
-            $plantName .= ', ' . $request->plant_name_2;
+        $plantName = trim($request->plant_name_1);
+        if ($request->filled('plant_name_2') && trim($request->plant_name_2) !== $plantName) {
+            $plantName .= ', ' . trim($request->plant_name_2);
         }
 
-        DB::transaction(function () use ($bedengan, $plantName, $request) {
+        $estHarvest = $request->estimated_harvest_at ?: KonvenTanaman::resolveEstimasiPanen($plantName, Carbon::now());
+
+        DB::transaction(function () use ($bedengan, $plantName, $estHarvest) {
             $lubangs = KonvenLubangTanamV2::where('bedengan_id', $bedengan->id)
                                           ->where('status', '!=', 'ditanam') // Hanya tanam di yg tidak sedang ditanam (bisa kosong, rusak, panen)
                                           ->get();
@@ -91,7 +94,7 @@ class MobileKonvenController extends Controller
                     'status' => 'ditanam',
                     'plant_name' => $plantName,
                     'planted_at' => Carbon::now(),
-                    'estimated_harvest_at' => $request->estimated_harvest_at,
+                    'estimated_harvest_at' => $estHarvest,
                     'harvested_at' => null
                 ]);
 
@@ -99,7 +102,7 @@ class MobileKonvenController extends Controller
                     'lubang_id' => $lubang->id,
                     'action_type' => 'tanam',
                     'plant_name' => $plantName,
-                    'details' => json_encode(['method' => 'massal']),
+                    'details' => ['method' => 'massal'],
                     'created_by' => auth()->id()
                 ]);
             }
@@ -120,7 +123,7 @@ class MobileKonvenController extends Controller
             foreach ($lubangs as $lubang) {
                 $oldPlant = $lubang->plant_name;
                 $lubang->update([
-                    'status' => 'kosong',
+                    'status' => 'panen',
                     'harvested_at' => Carbon::now()
                 ]);
 
@@ -128,7 +131,7 @@ class MobileKonvenController extends Controller
                     'lubang_id' => $lubang->id,
                     'action_type' => 'panen',
                     'plant_name' => $oldPlant,
-                    'details' => json_encode(['method' => 'massal']),
+                    'details' => ['method' => 'massal'],
                     'created_by' => auth()->id()
                 ]);
             }

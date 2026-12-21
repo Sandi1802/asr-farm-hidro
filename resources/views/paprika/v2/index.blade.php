@@ -1,90 +1,145 @@
 @extends('layouts.app')
-@section('title', 'Manajemen GH - Paprika V2')
+
 @section('content')
-
-<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
-    <div>
-        <h2 style="margin:0; font-size:1.25rem; font-weight:600; color:var(--text-main);">
-            <i class="ph ph-house-line"></i> Paprika V2 - Daftar Greenhouse
-        </h2>
-        <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">
-            Kelola daftar Greenhouse untuk modul Paprika
-        </p>
-    </div>
-    <button onclick="document.getElementById('modalTambahGh').style.display='flex'"
-            style="background:var(--asr-green); color:white; border:none; padding:0.6rem 1.2rem; border-radius:8px; cursor:pointer; font-weight:600; display:flex; align-items:center; gap:0.5rem;">
-        <i class="ph ph-plus"></i> Tambah GH
-    </button>
-</div>
-
-@if(session('success'))
-<div style="background:#dcfce7; color:#166534; padding:0.9rem 1rem; border-radius:8px; margin-bottom:1rem; font-weight:500;">
-    <i class="ph ph-check-circle"></i> {{ session('success') }}
-</div>
-@endif
-
-<div style="background:white; border-radius:12px; border:1px solid var(--border-color); overflow-x:auto;">
-    <table class="table datatable" style="width:100%; border-collapse:collapse; text-align:left; min-width:600px;">
-        <thead style="background:#f8fafc; border-bottom:1px solid var(--border-color);">
-            <tr>
-                <th style="padding:1rem; font-weight:600; color:var(--text-main); font-size:0.85rem; width:50px;">ID</th>
-                <th style="padding:1rem; font-weight:600; color:var(--text-main); font-size:0.85rem;">Nama GH</th>
-                <th style="padding:1rem; font-weight:600; color:var(--text-main); font-size:0.85rem;">Keterangan</th>
-                <th style="padding:1rem; font-weight:600; color:var(--text-main); font-size:0.85rem; width:200px;">Aksi</th>
-            </tr>
-        </thead>
-        <tbody>
-            @forelse($ghs as $gh)
-            <tr style="border-bottom:1px solid var(--border-color);">
-                <td style="padding:1rem; font-weight:600; color:var(--text-main);">{{ $gh->id }}</td>
-                <td style="padding:1rem; font-weight:600;">
-                    <div style="display:flex; align-items:center; gap:0.5rem;">
-                        <i class="ph ph-house-line" style="color:var(--asr-green);"></i> {{ $gh->nama_gh }}
-                    </div>
-                </td>
-                <td style="padding:1rem; color:var(--text-muted); font-size:0.85rem;">{{ $gh->keterangan ?: '-' }}</td>
-                <td style="padding:1rem;">
-                    <div style="display:flex; gap:0.5rem;">
-                        <a href="{{ route('paprika.v2.baris', $gh->id) }}" style="padding:0.4rem 0.75rem; background:var(--asr-green); color:white; border-radius:6px; text-decoration:none; font-size:0.75rem; font-weight:600;"><i class="ph ph-arrow-right"></i> Masuk Baris</a>
-                        <form method="POST" action="{{ route('paprika.v2.gh.destroy', $gh->id) }}" onsubmit="return confirm('Yakin ingin menghapus GH ini beserta isinya?')" style="margin:0;">
-                            @csrf @method('DELETE')
-                            <button type="submit" style="padding:0.4rem 0.6rem; background:#fee2e2; border:1px solid #fca5a5; border-radius:6px; color:#dc2626; cursor:pointer;"><i class="ph ph-trash"></i></button>
-                        </form>
-                    </div>
-                </td>
-            </tr>
-            @empty
-            <tr>
-                <td colspan="4" style="padding:3rem; text-align:center; color:var(--text-muted);">Belum ada Greenhouse. Silakan tambahkan GH baru.</td>
-            </tr>
-            @endforelse
-        </tbody>
-    </table>
-</div>
-
-{{-- Modal Tambah GH --}}
-<div id="modalTambahGh" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
-    <div style="background:white; border-radius:12px; width:100%; max-width:460px; padding:1.5rem; margin:1rem;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem;">
-            <h3 style="margin:0; font-size:1rem; font-weight:600;">Tambah Greenhouse Paprika</h3>
-            <button type="button" onclick="document.getElementById('modalTambahGh').style.display='none'" style="background:none; border:none; font-size:1.25rem; cursor:pointer;"><i class="ph ph-x"></i></button>
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="mb-1 fw-bold">Manajemen Green House Paprika (V2)</h2>
+            <p class="text-muted mb-0">Pilih Green House untuk mengelola baris dan pot tanaman paprika.</p>
         </div>
-        <form action="{{ route('paprika.v2.gh.store') }}" method="POST">
+        <div class="d-flex gap-2">
+            <a href="{{ route('paprika.v2.logs') }}" class="btn btn-outline-secondary">Riwayat Aktivitas</a>
+            <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addGhModal">
+                + Tambah Green House
+            </button>
+        </div>
+    </div>
+
+    @if(session('success'))
+        <div class="alert alert-success alert-dismissible fade show">{{ session('success') }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    @endif
+
+    <div class="row g-3">
+        @forelse($ghs as $gh)
+            @php
+                $totalPots = $gh->baris->sum('total_pots');
+                $planted = $gh->baris->sum('planted_pots');
+                $ready = $gh->baris->sum('ready_pots');
+                $empty = $gh->baris->sum('empty_pots');
+                $damaged = $gh->baris->sum('damaged_pots');
+            @endphp
+            <div class="col-md-6 col-xl-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body d-flex flex-column">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <h5 class="fw-bold mb-1">{{ $gh->nama_gh }}</h5>
+                                <p class="text-muted small mb-0">{{ $gh->keterangan ?: 'Tidak ada keterangan' }}</p>
+                            </div>
+                            <span class="badge bg-light text-dark border">{{ $gh->baris->count() }} Baris</span>
+                        </div>
+
+                        <div class="row g-2 my-2 text-center">
+                            <div class="col-3">
+                                <div class="p-2 rounded bg-light">
+                                    <div class="small text-muted">Total</div>
+                                    <div class="fw-bold">{{ $totalPots }}</div>
+                                </div>
+                            </div>
+                            <div class="col-3">
+                                <div class="p-2 rounded bg-success-subtle">
+                                    <div class="small text-success">Ditanam</div>
+                                    <div class="fw-bold text-success">{{ $planted }}</div>
+                                </div>
+                            </div>
+                            <div class="col-3">
+                                <div class="p-2 rounded bg-warning-subtle">
+                                    <div class="small text-warning-emphasis">Panen</div>
+                                    <div class="fw-bold text-warning-emphasis">{{ $ready }}</div>
+                                </div>
+                            </div>
+                            <div class="col-3">
+                                <div class="p-2 rounded bg-secondary-subtle">
+                                    <div class="small text-secondary">Kosong</div>
+                                    <div class="fw-bold text-secondary">{{ $empty }}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @if($damaged > 0)
+                            <div class="small text-danger mb-2">Pot rusak: {{ $damaged }}</div>
+                        @endif
+
+                        <div class="mt-auto pt-2 d-flex justify-content-between gap-2">
+                            <a href="{{ route('paprika.v2.baris', $gh->id) }}" class="btn btn-success flex-grow-1">Masuk Baris</a>
+                            <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editGhModal{{ $gh->id }}">Edit</button>
+                            <form action="{{ route('paprika.v2.gh.destroy', $gh->id) }}" method="POST" onsubmit="return confirm('Hapus Green House {{ $gh->nama_gh }} beserta seluruh baris dan pot?')">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="btn btn-outline-danger">Hapus</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal fade" id="editGhModal{{ $gh->id }}" tabindex="-1">
+                <div class="modal-dialog">
+                    <form action="{{ route('paprika.v2.gh.update', $gh->id) }}" method="POST" class="modal-content">
+                        @csrf
+                        @method('PUT')
+                        <div class="modal-header">
+                            <h5 class="modal-title">Edit Green House</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="mb-3">
+                                <label class="form-label">Nama Green House</label>
+                                <input type="text" name="nama_gh" class="form-control" value="{{ $gh->nama_gh }}" required>
+                            </div>
+                            <div class="mb-0">
+                                <label class="form-label">Keterangan</label>
+                                <textarea name="keterangan" class="form-control" rows="2">{{ $gh->keterangan }}</textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                            <button type="submit" class="btn btn-primary">Simpan</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        @empty
+            <div class="col-12">
+                <div class="card border-0 shadow-sm p-5 text-center text-muted">
+                    Belum ada Green House Paprika. Klik "Tambah Green House" untuk memulai.
+                </div>
+            </div>
+        @endforelse
+    </div>
+</div>
+
+<div class="modal fade" id="addGhModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form action="{{ route('paprika.v2.gh.store') }}" method="POST" class="modal-content">
             @csrf
-            <div style="margin-bottom:1rem;">
-                <label style="display:block; margin-bottom:0.4rem; font-size:0.85rem; font-weight:500;">Nama GH *</label>
-                <input type="text" name="nama_gh" required placeholder="Contoh: GH Paprika 1"
-                       style="width:100%; padding:0.65rem; border:1px solid var(--border-color); border-radius:8px; box-sizing:border-box;">
+            <div class="modal-header">
+                <h5 class="modal-title">Tambah Green House Paprika</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <div style="margin-bottom:1.25rem;">
-                <label style="display:block; margin-bottom:0.4rem; font-size:0.85rem; font-weight:500;">Keterangan</label>
-                <textarea name="keterangan" rows="3" placeholder="Deskripsi opsional..."
-                          style="width:100%; padding:0.65rem; border:1px solid var(--border-color); border-radius:8px; box-sizing:border-box;"></textarea>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Nama Green House</label>
+                    <input type="text" name="nama_gh" class="form-control" placeholder="Contoh: GH Paprika 1" required>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label">Keterangan</label>
+                    <textarea name="keterangan" class="form-control" rows="2" placeholder="Opsional"></textarea>
+                </div>
             </div>
-            <div style="display:flex; justify-content:flex-end; gap:0.5rem;">
-                <button type="button" onclick="document.getElementById('modalTambahGh').style.display='none'"
-                        style="padding:0.65rem 1.2rem; border:1px solid var(--border-color); background:white; border-radius:8px; cursor:pointer;">Batal</button>
-                <button type="submit" style="padding:0.65rem 1.2rem; border:none; background:var(--asr-green); color:white; border-radius:8px; cursor:pointer; font-weight:600;">Simpan</button>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-success">Simpan</button>
             </div>
         </form>
     </div>

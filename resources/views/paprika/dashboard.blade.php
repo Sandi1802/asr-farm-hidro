@@ -1,114 +1,174 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="dashboard-header">
-    <div style="display: flex; align-items: center; justify-content: space-between;">
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
-            <h1 style="font-size: 1.5rem; color: var(--text-main); font-weight: 600; margin-bottom: 0.5rem;">Dashboard Paprika</h1>
-            <p style="color: var(--text-muted); font-size: 0.95rem;">Ringkasan dan statistik tanaman paprika.</p>
+            <h2 class="mb-1 fw-bold text-dark">Dashboard Budidaya Paprika</h2>
+            <p class="text-muted mb-0">Ringkasan operasional Green House, baris, pot, siap panen, dan perawatan Paprika (V2).</p>
         </div>
-        <div>
-            <a href="{{ route('paprika.v2.index') }}" class="btn-primary" style="display:inline-block; padding: 0.75rem 1.5rem; border-radius: 8px; background: var(--asr-green); color: white; text-decoration: none; font-weight:600;">
-                Kelola GH & Baris
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ route('paprika.v2.index') }}" class="btn btn-success">
+                <i class="bi bi-grid-3x3-gap me-1"></i> Kelola GH &amp; Pot
+            </a>
+            <a href="{{ route('paprika.pemupukan') }}" class="btn btn-outline-primary">
+                <i class="bi bi-droplet me-1"></i> Pemupukan
+            </a>
+            <a href="{{ route('paprika.penyemprotan') }}" class="btn btn-outline-warning">
+                <i class="bi bi-shield-plus me-1"></i> Penyemprotan
+            </a>
+            <a href="{{ route('paprika.v2.logs') }}" class="btn btn-outline-secondary">
+                <i class="bi bi-clock-history me-1"></i> Riwayat Log
             </a>
         </div>
     </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Green House</div>
+                    <div class="fs-3 fw-bold text-dark">{{ number_format($totalGh) }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Total Pot</div>
+                    <div class="fs-3 fw-bold text-dark">{{ number_format($totalPots) }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card border-0 shadow-sm h-100 border-start border-4 border-success">
+                <div class="card-body">
+                    <div class="text-muted small">Pot Ditanam</div>
+                    <div class="fs-3 fw-bold text-success">{{ number_format($plantedCount) }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card border-0 shadow-sm h-100 border-start border-4 border-warning">
+                <div class="card-body">
+                    <div class="text-muted small">Siap Panen</div>
+                    <div class="fs-3 fw-bold text-warning">{{ number_format($readyToHarvestCount) }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Kosong / Panen</div>
+                    <div class="fs-4 fw-bold text-secondary">{{ number_format($emptyCount) }} <small class="fs-6 text-muted">/ {{ number_format($harvestedCount) }}</small></div>
+                    @if($damagedCount > 0)
+                        <div class="small text-danger mt-1">Rusak: {{ number_format($damagedCount) }}</div>
+                    @endif
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Perawatan Bln Ini</div>
+                    <div class="fs-4 fw-bold text-primary">{{ number_format($fertilizationsThisMonth + $sprayingsThisMonth) }}</div>
+                    <div class="small text-muted">Pupuk: {{ $fertilizationsThisMonth }} | Semprot: {{ $sprayingsThisMonth }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white border-0 py-3 d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0 fw-semibold">Ringkasan Green House Paprika</h5>
+                    <a href="{{ route('paprika.v2.index') }}" class="btn btn-sm btn-outline-success">Semua GH</a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Green House</th>
+                                    <th class="text-center">Baris</th>
+                                    <th class="text-center">Total Pot</th>
+                                    <th class="text-center">Ditanam</th>
+                                    <th class="text-center">Siap Panen</th>
+                                    <th class="text-center">Kosong</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($ghSummaries as $gh)
+                                    @php
+                                        $totPot = $gh->baris->sum('total_pots');
+                                        $totPlanted = $gh->baris->sum('planted_pots');
+                                        $totReady = $gh->baris->sum('ready_pots');
+                                        $totEmpty = $gh->baris->sum('empty_pots');
+                                    @endphp
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold">{{ $gh->nama_gh }}</div>
+                                            @if($gh->keterangan)
+                                                <small class="text-muted">{{ $gh->keterangan }}</small>
+                                            @endif
+                                        </td>
+                                        <td class="text-center">{{ $gh->baris->count() }}</td>
+                                        <td class="text-center">{{ number_format($totPot) }}</td>
+                                        <td class="text-center"><span class="badge bg-success-subtle text-success">{{ number_format($totPlanted) }}</span></td>
+                                        <td class="text-center">
+                                            @if($totReady > 0)
+                                                <span class="badge bg-warning text-dark">{{ number_format($totReady) }}</span>
+                                            @else
+                                                <span class="text-muted">0</span>
+                                            @endif
+                                        </td>
+                                        <td class="text-center">{{ number_format($totEmpty) }}</td>
+                                        <td class="text-end">
+                                            <a href="{{ route('paprika.v2.baris', $gh->id) }}" class="btn btn-sm btn-success">Kelola</a>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="7" class="text-center py-4 text-muted">Belum ada Green House Paprika.</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white border-0 py-3 d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0 fw-semibold">Aktivitas Terbaru</h5>
+                    <a href="{{ route('paprika.v2.logs') }}" class="btn btn-sm btn-outline-secondary">Lihat Semua</a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="list-group list-group-flush">
+                        @forelse($recentLogs as $log)
+                            <div class="list-group-item">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div>
+                                        <span class="badge bg-secondary text-uppercase me-1">{{ $log->action_type }}</span>
+                                        <span class="fw-semibold small">
+                                            {{ $log->pot?->baris?->gh?->nama_gh ?? '-' }} &bull; {{ $log->pot?->baris?->nama_baris ?? '-' }} &bull; Pot #{{ $log->pot?->nomor_pot ?? '-' }}
+                                        </span>
+                                        <div class="small text-muted mt-1">{{ $log->details }}</div>
+                                    </div>
+                                    <small class="text-muted text-nowrap">{{ $log->created_at?->format('d/m H:i') }}</small>
+                                </div>
+                            </div>
+                        @empty
+                            <div class="p-4 text-center text-muted">Belum ada log aktivitas pot.</div>
+                        @endforelse
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
-
-<div class="stats-grid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; margin-top: 1.5rem;">
-    <!-- Card Total GH -->
-    <a href="/paprika/v2" style="text-decoration:none;">
-        <div class="stat-card" style="background: var(--card-bg); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 1.2rem; transition: transform 0.2s, box-shadow 0.2s;">
-            <div style="width: 56px; height: 56px; border-radius: 14px; background: rgba(34, 197, 94, 0.15); color: #16a34a; display: flex; align-items: center; justify-content: center; font-size: 1.75rem;">
-                <i class="ph ph-house-line"></i>
-            </div>
-            <div>
-                <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.25rem; font-weight: 500;">Total GH</p>
-                <h3 style="font-size: 1.5rem; font-weight: 700; color: var(--text-main);">{{ number_format($totalGh, 0, ',', '.') }}</h3>
-            </div>
-        </div>
-    </a>
-
-    <!-- Card Total Tanaman (Red) -->
-    <a href="/paprika/v2" style="text-decoration:none;">
-        <div class="stat-card" style="background: var(--card-bg); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 1.2rem; transition: transform 0.2s, box-shadow 0.2s;">
-            <div style="width: 56px; height: 56px; border-radius: 14px; background: rgba(239, 68, 68, 0.15); color: #ef4444; display: flex; align-items: center; justify-content: center; font-size: 1.75rem;">
-                <i class="ph ph-plant"></i>
-            </div>
-            <div>
-                <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.25rem; font-weight: 500;">Total Pot Paprika</p>
-                <h3 style="font-size: 1.5rem; font-weight: 700; color: var(--text-main);">{{ number_format($totalPlants, 0, ',', '.') }}</h3>
-            </div>
-        </div>
-    </a>
-
-    <!-- Card Ditanam (Orange) -->
-    <a href="/paprika/v2" style="text-decoration:none;">
-        <div class="stat-card" style="background: var(--card-bg); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 1.2rem; transition: transform 0.2s, box-shadow 0.2s;">
-            <div style="width: 56px; height: 56px; border-radius: 14px; background: rgba(249, 115, 22, 0.15); color: #f97316; display: flex; align-items: center; justify-content: center; font-size: 1.75rem;">
-                <i class="ph ph-seedling"></i>
-            </div>
-            <div>
-                <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.25rem; font-weight: 500;">Sedang Ditanam</p>
-                <h3 style="font-size: 1.5rem; font-weight: 700; color: var(--text-main);">{{ number_format($totalPlanted, 0, ',', '.') }}</h3>
-            </div>
-        </div>
-    </a>
-
-    <!-- Card Kosong (Gray) -->
-    <a href="/paprika/v2" style="text-decoration:none;">
-        <div class="stat-card" style="background: var(--card-bg); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 1.2rem; transition: transform 0.2s, box-shadow 0.2s;">
-            <div style="width: 56px; height: 56px; border-radius: 14px; background: rgba(107, 114, 128, 0.15); color: #6b7280; display: flex; align-items: center; justify-content: center; font-size: 1.75rem;">
-                <i class="ph ph-circle-dashed"></i>
-            </div>
-            <div>
-                <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.25rem; font-weight: 500;">Kosong</p>
-                <h3 style="font-size: 1.5rem; font-weight: 700; color: var(--text-main);">{{ number_format($totalKosong, 0, ',', '.') }}</h3>
-            </div>
-        </div>
-    </a>
-
-    <!-- Card Panen (Green) -->
-    <a href="/paprika/v2" style="text-decoration:none;">
-        <div class="stat-card" style="background: var(--card-bg); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 1.2rem; transition: transform 0.2s, box-shadow 0.2s;">
-            <div style="width: 56px; height: 56px; border-radius: 14px; background: rgba(34, 197, 94, 0.15); color: #22c55e; display: flex; align-items: center; justify-content: center; font-size: 1.75rem;">
-                <i class="ph ph-basket"></i>
-            </div>
-            <div>
-                <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.25rem; font-weight: 500;">Total Panen</p>
-                <h3 style="font-size: 1.5rem; font-weight: 700; color: var(--text-main);">{{ number_format($totalPanen, 0, ',', '.') }}</h3>
-            </div>
-        </div>
-    </a>
-
-    <!-- Card Gagal (Dark Red) -->
-    <a href="/paprika/v2" style="text-decoration:none;">
-        <div class="stat-card" style="background: var(--card-bg); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 1.2rem; transition: transform 0.2s, box-shadow 0.2s;">
-            <div style="width: 56px; height: 56px; border-radius: 14px; background: rgba(185, 28, 28, 0.15); color: #b91c1c; display: flex; align-items: center; justify-content: center; font-size: 1.75rem;">
-                <i class="ph ph-x-circle"></i>
-            </div>
-            <div>
-                <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 0.25rem; font-weight: 500;">Rusak / Gagal</p>
-                <h3 style="font-size: 1.5rem; font-weight: 700; color: var(--text-main);">{{ number_format($totalGagal, 0, ',', '.') }}</h3>
-            </div>
-        </div>
-    </a>
-</div>
-
-<style>
-    .stat-card:hover {
-        transform: translateY(-5px);
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-    }
-    @media (max-width: 900px) {
-        .stats-grid {
-            grid-template-columns: repeat(2, 1fr) !important;
-        }
-    }
-    @media (max-width: 600px) {
-        .stats-grid {
-            grid-template-columns: 1fr !important;
-        }
-    }
-</style>
 @endsection

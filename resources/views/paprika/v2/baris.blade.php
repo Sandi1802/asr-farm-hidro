@@ -1,99 +1,117 @@
 @extends('layouts.app')
-@section('title', 'Manajemen Baris - Paprika V2')
+
 @section('content')
+<div class="container-fluid py-3">
+    <nav aria-label="breadcrumb" class="mb-2">
+        <ol class="breadcrumb mb-0">
+            <li class="breadcrumb-item"><a href="{{ route('paprika.v2.index') }}">GH Paprika</a></li>
+            <li class="breadcrumb-item active">{{ $gh->nama_gh }}</li>
+        </ol>
+    </nav>
 
-<div style="font-size:0.85rem; color:var(--text-muted); margin-bottom:0.75rem; display:flex; align-items:center; gap:0.4rem;">
-    <a href="{{ route('paprika.v2.index') }}" style="color:var(--text-muted); text-decoration:none;"><i class="ph ph-house-line"></i> Paprika V2</a>
-    <i class="ph ph-caret-right"></i>
-    <span style="color:var(--text-main); font-weight:600;">{{ $gh->nama_gh }}</span>
-</div>
-
-<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
-    <div>
-        <h2 style="margin:0; font-size:1.25rem; font-weight:600; color:var(--text-main);">
-            <i class="ph ph-rows"></i> Daftar Baris Paprika
-        </h2>
-        <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">
-            Kelola baris dan kapasitas pot di dalam GH {{ $gh->nama_gh }}
-        </p>
-    </div>
-    <button onclick="document.getElementById('modalTambahBaris').style.display='flex'"
-            style="background:var(--asr-green); color:white; border:none; padding:0.6rem 1.2rem; border-radius:8px; cursor:pointer; font-weight:600; display:flex; align-items:center; gap:0.5rem;">
-        <i class="ph ph-plus"></i> Tambah Baris
-    </button>
-</div>
-
-@if(session('success'))
-<div style="background:#dcfce7; color:#166534; padding:0.9rem 1rem; border-radius:8px; margin-bottom:1rem; font-weight:500;">
-    <i class="ph ph-check-circle"></i> {{ session('success') }}
-</div>
-@endif
-
-<div style="background:white; border-radius:12px; border:1px solid var(--border-color); overflow-x:auto;">
-    <table class="table datatable" style="width:100%; border-collapse:collapse; text-align:left; min-width:600px;">
-        <thead style="background:#f8fafc; border-bottom:1px solid var(--border-color);">
-            <tr>
-                <th style="padding:1rem; font-weight:600; color:var(--text-main); font-size:0.85rem; width:50px;">ID</th>
-                <th style="padding:1rem; font-weight:600; color:var(--text-main); font-size:0.85rem;">Nama Baris</th>
-                <th style="padding:1rem; font-weight:600; color:var(--text-main); font-size:0.85rem;">Kapasitas Pot</th>
-                <th style="padding:1rem; font-weight:600; color:var(--text-main); font-size:0.85rem; width:200px;">Aksi</th>
-            </tr>
-        </thead>
-        <tbody>
-            @forelse($baris as $b)
-            <tr style="border-bottom:1px solid var(--border-color);">
-                <td style="padding:1rem; font-weight:600; color:var(--text-main);">{{ $b->id }}</td>
-                <td style="padding:1rem; font-weight:600;">
-                    <div style="display:flex; align-items:center; gap:0.5rem;">
-                        <i class="ph ph-rows" style="color:var(--asr-green);"></i> {{ $b->nama_baris }}
-                    </div>
-                </td>
-                <td style="padding:1rem; color:var(--text-muted); font-size:0.85rem;">
-                    <span style="background:#e0f2fe; color:#0369a1; padding:2px 8px; border-radius:4px; font-weight:600;">{{ $b->pots_count }} Pot</span>
-                </td>
-                <td style="padding:1rem;">
-                    <div style="display:flex; gap:0.5rem;">
-                        <a href="{{ route('paprika.v2.pot', $b->id) }}" style="padding:0.4rem 0.75rem; background:var(--asr-green); color:white; border-radius:6px; text-decoration:none; font-size:0.75rem; font-weight:600;"><i class="ph ph-arrow-right"></i> Masuk Pot</a>
-                        <form method="POST" action="{{ route('paprika.v2.baris.destroy', $b->id) }}" onsubmit="return confirm('Yakin ingin menghapus Baris ini beserta Pot-nya?')" style="margin:0;">
-                            @csrf @method('DELETE')
-                            <button type="submit" style="padding:0.4rem 0.6rem; background:#fee2e2; border:1px solid #fca5a5; border-radius:6px; color:#dc2626; cursor:pointer;"><i class="ph ph-trash"></i></button>
-                        </form>
-                    </div>
-                </td>
-            </tr>
-            @empty
-            <tr>
-                <td colspan="4" style="padding:3rem; text-align:center; color:var(--text-muted);">Belum ada baris. Silakan tambahkan baris baru.</td>
-            </tr>
-            @endforelse
-        </tbody>
-    </table>
-</div>
-
-{{-- Modal Tambah Baris --}}
-<div id="modalTambahBaris" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000; align-items:center; justify-content:center;">
-    <div style="background:white; border-radius:12px; width:100%; max-width:460px; padding:1.5rem; margin:1rem;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem;">
-            <h3 style="margin:0; font-size:1rem; font-weight:600;">Tambah Baris Paprika</h3>
-            <button type="button" onclick="document.getElementById('modalTambahBaris').style.display='none'" style="background:none; border:none; font-size:1.25rem; cursor:pointer;"><i class="ph ph-x"></i></button>
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="mb-1 fw-bold">Baris &mdash; {{ $gh->nama_gh }}</h2>
+            <p class="text-muted mb-0">{{ $gh->keterangan ?: 'Kelola daftar baris dan kapasitas pot di Green House ini.' }}</p>
         </div>
-        <form action="{{ route('paprika.v2.baris.store', $gh->id) }}" method="POST">
+        <div class="d-flex gap-2">
+            <a href="{{ route('paprika.v2.index') }}" class="btn btn-outline-secondary">Kembali</a>
+            <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addBarisModal">
+                + Tambah Baris
+            </button>
+        </div>
+    </div>
+
+    @if(session('success'))
+        <div class="alert alert-success alert-dismissible fade show">{{ session('success') }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    @endif
+
+    <div class="row g-3">
+        @forelse($gh->baris as $baris)
+            <div class="col-md-6 col-xl-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body d-flex flex-column">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h5 class="fw-bold mb-0">{{ $baris->nama_baris }}</h5>
+                            <span class="badge bg-dark">{{ $baris->total_pots }} Pot</span>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 my-2">
+                            <span class="badge bg-success-subtle text-success">Ditanam: {{ $baris->planted_pots }}</span>
+                            @if($baris->ready_pots > 0)
+                                <span class="badge bg-warning text-dark">Siap Panen: {{ $baris->ready_pots }}</span>
+                            @endif
+                            <span class="badge bg-secondary-subtle text-secondary">Kosong: {{ $baris->empty_pots }}</span>
+                            <span class="badge bg-info-subtle text-info-emphasis">Panen: {{ $baris->harvest_pots }}</span>
+                            @if($baris->damaged_pots > 0)
+                                <span class="badge bg-danger-subtle text-danger">Rusak: {{ $baris->damaged_pots }}</span>
+                            @endif
+                        </div>
+
+                        <div class="mt-auto pt-3 d-flex justify-content-between gap-2">
+                            <a href="{{ route('paprika.v2.pot', $baris->id) }}" class="btn btn-success flex-grow-1">Kelola Pot</a>
+                            <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editBarisModal{{ $baris->id }}">Edit</button>
+                            <form action="{{ route('paprika.v2.baris.destroy', $baris->id) }}" method="POST" onsubmit="return confirm('Hapus baris {{ $baris->nama_baris }} dan semua potnya?')">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="btn btn-outline-danger">Hapus</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal fade" id="editBarisModal{{ $baris->id }}" tabindex="-1">
+                <div class="modal-dialog">
+                    <form action="{{ route('paprika.v2.baris.update', $baris->id) }}" method="POST" class="modal-content">
+                        @csrf
+                        @method('PUT')
+                        <div class="modal-header">
+                            <h5 class="modal-title">Edit Baris</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        </div>
+                        <div class="modal-body">
+                            <label class="form-label">Nama Baris</label>
+                            <input type="text" name="nama_baris" class="form-control" value="{{ $baris->nama_baris }}" required>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                            <button type="submit" class="btn btn-primary">Simpan</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        @empty
+            <div class="col-12">
+                <div class="card border-0 shadow-sm p-5 text-center text-muted">
+                    Belum ada baris pada {{ $gh->nama_gh }}. Klik "Tambah Baris" untuk membuat baris dan pot.
+                </div>
+            </div>
+        @endforelse
+    </div>
+</div>
+
+<div class="modal fade" id="addBarisModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form action="{{ route('paprika.v2.baris.store', $gh->id) }}" method="POST" class="modal-content">
             @csrf
-            <div style="margin-bottom:1rem;">
-                <label style="display:block; margin-bottom:0.4rem; font-size:0.85rem; font-weight:500;">Nama Baris *</label>
-                <input type="text" name="nama_baris" required placeholder="Contoh: Baris A"
-                       style="width:100%; padding:0.65rem; border:1px solid var(--border-color); border-radius:8px; box-sizing:border-box;">
+            <div class="modal-header">
+                <h5 class="modal-title">Tambah Baris &amp; Pot Baru</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <div style="margin-bottom:1.25rem;">
-                <label style="display:block; margin-bottom:0.4rem; font-size:0.85rem; font-weight:500;">Jumlah Pot Otomatis *</label>
-                <input type="number" name="jumlah_pot" required min="1" max="500" placeholder="Berapa pot di dalam baris ini?"
-                       style="width:100%; padding:0.65rem; border:1px solid var(--border-color); border-radius:8px; box-sizing:border-box;">
-                <small style="color:var(--text-muted); display:block; margin-top:4px;">Sistem akan otomatis me-generate jumlah pot di atas ke dalam Baris ini.</small>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Nama Baris</label>
+                    <input type="text" name="nama_baris" class="form-control" placeholder="Contoh: Baris 1" required>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label">Jumlah Pot</label>
+                    <input type="number" name="jumlah_pot" class="form-control" min="1" max="5000" value="50" required>
+                </div>
             </div>
-            <div style="display:flex; justify-content:flex-end; gap:0.5rem;">
-                <button type="button" onclick="document.getElementById('modalTambahBaris').style.display='none'"
-                        style="padding:0.65rem 1.2rem; border:1px solid var(--border-color); background:white; border-radius:8px; cursor:pointer;">Batal</button>
-                <button type="submit" style="padding:0.65rem 1.2rem; border:none; background:var(--asr-green); color:white; border-radius:8px; cursor:pointer; font-weight:600;">Simpan</button>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-success">Simpan &amp; Buat Pot</button>
             </div>
         </form>
     </div>

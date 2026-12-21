@@ -297,8 +297,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/dashboard', [\App\Http\Controllers\KonvensionalController::class, 'dashboard'])->name('konvensional.dashboard');
         Route::get('/dashboard/period-stats', [\App\Http\Controllers\KonvensionalController::class, 'getDashboardPeriodStats']);
         
-        // Lahan
-        Route::get('/lahan', [\App\Http\Controllers\KonvensionalController::class, 'lahanIndex'])->name('konvensional.lahan');
+        // Lahan & Bibit lama -> diarahkan ke Konvensional V2 & Master Tanaman agar tabel terpadu
+        Route::get('/lahan', fn() => redirect()->route('konven.v2.lahan'))->name('konvensional.lahan');
         Route::post('/lahan', [\App\Http\Controllers\KonvensionalController::class, 'lahanStore']);
         Route::post('/lahan/{id}', [\App\Http\Controllers\KonvensionalController::class, 'lahanUpdate']);
         Route::delete('/lahan/{id}', [\App\Http\Controllers\KonvensionalController::class, 'lahanDestroy']);
@@ -316,8 +316,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/titik-tanam/{id}', [\App\Http\Controllers\KonvensionalController::class, 'titikTanamUpdate']);
         Route::delete('/titik-tanam/{id}', [\App\Http\Controllers\KonvensionalController::class, 'titikTanamDestroy']);
 
-        // Bibit
-        Route::get('/bibit', [\App\Http\Controllers\KonvensionalController::class, 'bibitIndex'])->name('konvensional.bibit');
+        // Bibit -> diarahkan ke Master Tanaman (konven_tanaman)
+        Route::get('/bibit', fn() => redirect('/konvensional/kebun/master-tanaman'))->name('konvensional.bibit');
         Route::post('/bibit', [\App\Http\Controllers\KonvensionalController::class, 'bibitStore']);
         Route::post('/bibit/{id}', [\App\Http\Controllers\KonvensionalController::class, 'bibitUpdate']);
         Route::delete('/bibit/{id}', [\App\Http\Controllers\KonvensionalController::class, 'bibitDestroy']);
@@ -375,6 +375,10 @@ Route::middleware('auth')->group(function () {
             Route::get('/bedengan/{bedengan_id}', [\App\Http\Controllers\KonvenV2Controller::class, 'bedenganDetail'])->name('konven.v2.bedengan.detail');
             Route::put('/lubang/{id}', [\App\Http\Controllers\KonvenV2Controller::class, 'lubangUpdate'])->name('konven.v2.lubang.update');
             Route::post('/bedengan/{bedengan_id}/tanam-massal', [\App\Http\Controllers\KonvenV2Controller::class, 'tanamMassal'])->name('konven.v2.tanam.massal');
+            Route::post('/bedengan/{bedengan_id}/panen-massal', [\App\Http\Controllers\KonvenV2Controller::class, 'panenMassal'])->name('konven.v2.panen.massal');
+            Route::post('/bedengan/{bedengan_id}/reset-kosong', [\App\Http\Controllers\KonvenV2Controller::class, 'resetKosongBedengan'])->name('konven.v2.reset.kosong');
+            Route::post('/bedengan/{bedengan_id}/lapor-rusak', [\App\Http\Controllers\KonvenV2Controller::class, 'laporRusakBedengan'])->name('konven.v2.lapor.rusak');
+            Route::post('/bedengan/{bedengan_id}/perawatan', [\App\Http\Controllers\KonvenV2Controller::class, 'perawatanBedengan'])->name('konven.v2.perawatan');
         });
     });
 
@@ -394,25 +398,34 @@ Route::middleware('auth')->group(function () {
     });
 
     // Paprika Routes
-    Route::prefix('paprika')->middleware('role:produksi,produksi_paprika,packing,keuangan,pemasaran')->group(function () {
+    Route::prefix('paprika')->middleware('role:produksi,produksi_paprika,kepala_produksi,packing,keuangan,pemasaran')->group(function () {
         Route::get('/dashboard', [\App\Http\Controllers\PaprikaController::class, 'dashboard'])->name('paprika.dashboard');
-        Route::get('/greenhouses', [\App\Http\Controllers\PaprikaController::class, 'greenhouses'])->name('paprika.greenhouses');
+        Route::redirect('/greenhouses', '/paprika/v2')->name('paprika.greenhouses');
         Route::get('/greenhouses/{id}', [\App\Http\Controllers\PaprikaController::class, 'greenhouseDetail'])->name('paprika.greenhouses.detail');
         Route::post('/greenhouses/bulk-update', [\App\Http\Controllers\PaprikaController::class, 'bulkUpdatePlants'])->name('paprika.greenhouses.bulk-update');
         Route::get('/pemupukan', [\App\Http\Controllers\PaprikaController::class, 'pemupukan'])->name('paprika.pemupukan');
         Route::post('/pemupukan', [\App\Http\Controllers\PaprikaController::class, 'storePemupukan'])->name('paprika.pemupukan.store');
+        Route::delete('/pemupukan/{id}', [\App\Http\Controllers\PaprikaController::class, 'destroyPemupukan'])->name('paprika.pemupukan.destroy');
         Route::get('/penyemprotan', [\App\Http\Controllers\PaprikaController::class, 'penyemprotan'])->name('paprika.penyemprotan');
         Route::post('/penyemprotan', [\App\Http\Controllers\PaprikaController::class, 'storePenyemprotan'])->name('paprika.penyemprotan.store');
+        Route::delete('/penyemprotan/{id}', [\App\Http\Controllers\PaprikaController::class, 'destroyPenyemprotan'])->name('paprika.penyemprotan.destroy');
 
         // Paprika V2 Routes
         Route::prefix('v2')->group(function () {
             Route::get('/', [\App\Http\Controllers\PaprikaV2Controller::class, 'index'])->name('paprika.v2.index');
             Route::post('/gh', [\App\Http\Controllers\PaprikaV2Controller::class, 'storeGh'])->name('paprika.v2.gh.store');
+            Route::put('/gh/{id}', [\App\Http\Controllers\PaprikaV2Controller::class, 'updateGh'])->name('paprika.v2.gh.update');
             Route::get('/gh/{gh_id}/baris', [\App\Http\Controllers\PaprikaV2Controller::class, 'baris'])->name('paprika.v2.baris');
             Route::post('/gh/{gh_id}/baris', [\App\Http\Controllers\PaprikaV2Controller::class, 'storeBaris'])->name('paprika.v2.baris.store');
+            Route::put('/baris/{id}', [\App\Http\Controllers\PaprikaV2Controller::class, 'updateBaris'])->name('paprika.v2.baris.update');
             Route::get('/baris/{baris_id}/pot', [\App\Http\Controllers\PaprikaV2Controller::class, 'pot'])->name('paprika.v2.pot');
             Route::post('/baris/{baris_id}/tanam', [\App\Http\Controllers\PaprikaV2Controller::class, 'tanamMassal'])->name('paprika.v2.tanam.massal');
+            Route::post('/baris/{baris_id}/panen', [\App\Http\Controllers\PaprikaV2Controller::class, 'panenMassalBaris'])->name('paprika.v2.panen.massal');
+            Route::post('/baris/{baris_id}/rusak', [\App\Http\Controllers\PaprikaV2Controller::class, 'laporRusakBaris'])->name('paprika.v2.rusak.massal');
+            Route::post('/baris/{baris_id}/reset', [\App\Http\Controllers\PaprikaV2Controller::class, 'resetKosongBaris'])->name('paprika.v2.reset.massal');
+            Route::post('/baris/{baris_id}/perawatan', [\App\Http\Controllers\PaprikaV2Controller::class, 'perawatanBaris'])->name('paprika.v2.baris.perawatan');
             Route::post('/pot/{pot_id}/action', [\App\Http\Controllers\PaprikaV2Controller::class, 'actionPot'])->name('paprika.v2.pot.action');
+            Route::get('/logs', [\App\Http\Controllers\PaprikaV2Controller::class, 'logs'])->name('paprika.v2.logs');
             Route::delete('/gh/{id}', [\App\Http\Controllers\PaprikaV2Controller::class, 'destroyGh'])->name('paprika.v2.gh.destroy');
             Route::delete('/baris/{id}', [\App\Http\Controllers\PaprikaV2Controller::class, 'destroyBaris'])->name('paprika.v2.baris.destroy');
             Route::delete('/pot/{id}', [\App\Http\Controllers\PaprikaV2Controller::class, 'destroyPot'])->name('paprika.v2.pot.destroy');

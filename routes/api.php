@@ -19,7 +19,7 @@ Route::post('/login', [MobileApiController::class, 'login']);
 // App Updater API (No auth required)
 Route::get('/app-version', function () {
     return response()->json([
-        'version' => '1.2.0',
+        'version' => '1.2.1',
         'url' => 'https://asrfarm.tech/download/asr_green_mobile.apk',
         'is_required' => false,
     ]);
@@ -49,19 +49,36 @@ Route::middleware('auth:sanctum')->group(function () {
     // Read-Only QR Info Sheet & Anti-Crash Resolver
     Route::get('/scan/rack/{id}/info', [\App\Http\Controllers\Api\ScanApiController::class, 'rackInfo']);
     Route::get('/scan', [\App\Http\Controllers\Api\ScanApiController::class, 'resolveQr']);
-        Route::get('/konvensional/dashboard', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'dashboard']);
+    Route::get('/konvensional/dashboard', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'dashboard']);
     Route::get('/konvensional/master-tanaman', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'masterTanaman']);
     Route::get('/konvensional/lahan/{id}', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'detailLahan']);
     Route::get('/konvensional/kode/{id}', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'detailKode']);
     Route::get('/konvensional/zona/{id}', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'detailZona']);
     Route::get('/konvensional/bedengan/{id}', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'detailBedengan']);
-    
-    // Write Endpoints
-    Route::post('/konvensional/zona/{id}/tanam', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'tanamZona']);
-    Route::post('/konvensional/bedengan/{id}/tanam', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'tanam']);
-    Route::post('/konvensional/bedengan/{id}/panen', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'panen']);
-    Route::post('/konvensional/bedengan/{id}/perawatan', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'perawatan']);
-    Route::post('/konvensional/bedengan/{id}/rusak', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'laporRusak']);
+
+    // Konvensional Write Endpoints (produksi konvensional roles only)
+    Route::middleware('api.role:produksi,produksi_konvensional,produksi_konven,kepala_konven,kepala_produksi')->group(function () {
+        Route::post('/konvensional/zona/{id}/tanam', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'tanamZona']);
+        Route::post('/konvensional/bedengan/{id}/tanam', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'tanam']);
+        Route::post('/konvensional/bedengan/{id}/panen', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'panen']);
+        Route::post('/konvensional/bedengan/{id}/perawatan', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'perawatan']);
+        Route::post('/konvensional/bedengan/{id}/rusak', [\App\Http\Controllers\Api\KonvensionalApiController::class, 'laporRusak']);
+    });
+
+    // Paprika V2 Read-Only Endpoints (all authenticated roles)
+    Route::get('/paprika/dashboard', [\App\Http\Controllers\Api\PaprikaApiController::class, 'dashboard']);
+    Route::get('/paprika/gh/{id}', [\App\Http\Controllers\Api\PaprikaApiController::class, 'detailGh']);
+    Route::get('/paprika/baris/{id}', [\App\Http\Controllers\Api\PaprikaApiController::class, 'detailBaris']);
+
+    // Paprika V2 Write Endpoints (produksi paprika roles only)
+    Route::middleware('api.role:produksi,produksi_paprika,kepala_produksi')->group(function () {
+        Route::post('/paprika/baris/{id}/tanam', [\App\Http\Controllers\Api\PaprikaApiController::class, 'tanamBaris']);
+        Route::post('/paprika/baris/{id}/panen', [\App\Http\Controllers\Api\PaprikaApiController::class, 'panenBaris']);
+        Route::post('/paprika/baris/{id}/rusak', [\App\Http\Controllers\Api\PaprikaApiController::class, 'rusakBaris']);
+        Route::post('/paprika/baris/{id}/reset', [\App\Http\Controllers\Api\PaprikaApiController::class, 'resetBaris']);
+        Route::post('/paprika/baris/{id}/perawatan', [\App\Http\Controllers\Api\PaprikaApiController::class, 'perawatanBaris']);
+        Route::post('/paprika/pot/{id}/action', [\App\Http\Controllers\Api\PaprikaApiController::class, 'actionPot']);
+    });
     Route::get('/semai', [SemaiApiController::class, 'index']);
     Route::get('/plant-types', [PlantTypeApiController::class, 'index']);
     Route::get('/damage-notes', [DamageApiController::class, 'index']);

@@ -6,7 +6,9 @@ use App\Models\KonvenBedenganV2;
 use App\Models\KonvenKodeV2;
 use App\Models\KonvenLahanV2;
 use App\Models\KonvenLubangTanamV2;
+use App\Models\KonvenPerawatanV2;
 use App\Models\KonvenPosisiV2;
+use App\Models\KonvenTanaman;
 use App\Models\KonvenTanamLogV2;
 use App\Models\KonvenZonaV2;
 use Illuminate\Http\Request;
@@ -454,9 +456,10 @@ class KonvenV2Controller extends Controller
             'zona.kode.posisi.lahan',
             'zona.kode.lahan',
             'lubangTanams' => fn($q) => $q->orderBy('nomor_lubang'),
+            'perawatans'   => fn($q) => $q->with('creator')->orderByDesc('tanggal')->orderByDesc('id'),
         ])->findOrFail($bedengan_id);
 
-        $masterTanaman = \App\Models\KonvenTanaman::orderBy('nama')->get();
+        $masterTanaman = KonvenTanaman::orderBy('nama')->get();
         $lubangStats = [
             'total'   => $bedengan->lubangTanams->count(),
             'kosong'  => $bedengan->lubangTanams->where('status', 'kosong')->count(),
@@ -465,7 +468,25 @@ class KonvenV2Controller extends Controller
             'rusak'   => $bedengan->lubangTanams->where('status', 'rusak')->count(),
         ];
 
-        return view('konvensional.v2.bedengan-detail', compact('bedengan', 'lubangStats', 'masterTanaman'));
+        $activePlants = [];
+        foreach ($bedengan->lubangTanams->where('status', 'ditanam') as $l) {
+            if (empty($l->plant_name)) {
+                continue;
+            }
+            foreach (array_unique(array_filter(array_map('trim', explode(',', $l->plant_name)))) as $p) {
+                if (!isset($activePlants[$p])) {
+                    $activePlants[$p] = [
+                        'name'                 => $p,
+                        'count'                => 0,
+                        'planted_at'           => $l->planted_at?->format('Y-m-d'),
+                        'estimated_harvest_at' => $l->estimated_harvest_at?->format('Y-m-d'),
+                    ];
+                }
+                $activePlants[$p]['count']++;
+            }
+        }
+
+        return view('konvensional.v2.bedengan-detail', compact('bedengan', 'lubangStats', 'masterTanaman', 'activePlants'));
     }
 
     public function lubangUpdate(Request $r, $id)
@@ -480,19 +501,38 @@ class KonvenV2Controller extends Controller
         ]);
 
         $lubang = KonvenLubangTanamV2::findOrFail($id);
-        $lubang->update($r->only(
+        $data = $r->only(
             'status', 'plant_name', 'planted_at',
             'estimated_harvest_at', 'harvested_at', 'catatan'
-        ));
+        );
 
-        // Log the action
-        KonvenTanamLogV2::create([
-            'lubang_id'   => $lubang->id,
-            'action_type' => $r->status,
-            'plant_name'  => $r->plant_name,
-            'details'     => ['catatan' => $r->catatan],
-            'created_by'  => Auth::id(),
-        ]);
+        if ($r->status === 'kosong') {
+            $data['plant_name'] = null;
+            $data['planted_at'] = null;
+            $data['estimated_harvest_at'] = null;
+            $data['harvested_at'] = null;
+        } elseif ($r->status === 'ditanam') {
+            if (empty($data['planted_at'])) {
+                $data['planted_at'] = now()->toDateString();
+            }
+            if (empty($data['estimated_harvest_at']) && !empty($data['plant_name'])) {
+                $data['estimated_harvest_at'] = KonvenTanaman::resolveEstimasiPanen($data['plant_name'], $data['planted_at']);
+            }
+        } elseif ($r->status === 'panen' && empty($data['harvested_at'])) {
+            $data['harvested_at'] = now()->toDateString();
+        }
+
+        DB::transaction(function () use ($lubang, $data, $r) {
+            $lubang->update($data);
+
+            KonvenTanamLogV2::create([
+                'lubang_id'   => $lubang->id,
+                'action_type' => $r->status,
+                'plant_name'  => $data['plant_name'] ?? $lubang->plant_name,
+                'details'     => ['catatan' => $r->catatan],
+                'created_by'  => Auth::id(),
+            ]);
+        });
 
         if ($r->wantsJson()) {
             return response()->json(['success' => true]);
@@ -514,26 +554,29 @@ class KonvenV2Controller extends Controller
             $combinedPlantName .= ', ' . trim($r->plant_name_2);
         }
 
-        $bedengan = KonvenBedenganV2::findOrFail($bedengan_id);
+        $estHarvest = $r->estimated_harvest_at ?: KonvenTanaman::resolveEstimasiPanen($combinedPlantName, $r->planted_at);
+
+        KonvenBedenganV2::findOrFail($bedengan_id);
         $lubangKosong = KonvenLubangTanamV2::where('bedengan_id', $bedengan_id)
             ->where('status', 'kosong')
             ->get();
 
         $updated = 0;
-        DB::transaction(function () use ($lubangKosong, $r, $combinedPlantName, &$updated) {
+        DB::transaction(function () use ($lubangKosong, $r, $combinedPlantName, $estHarvest, &$updated) {
             foreach ($lubangKosong as $lubang) {
                 $lubang->update([
                     'status'               => 'ditanam',
                     'plant_name'           => $combinedPlantName,
                     'planted_at'           => $r->planted_at,
-                    'estimated_harvest_at' => $r->estimated_harvest_at,
+                    'estimated_harvest_at' => $estHarvest,
+                    'harvested_at'         => null,
                 ]);
 
                 KonvenTanamLogV2::create([
                     'lubang_id'   => $lubang->id,
                     'action_type' => 'tanam',
-                    'plant_name'  => $r->plant_name,
-                    'details'     => ['planted_at' => $r->planted_at],
+                    'plant_name'  => $combinedPlantName,
+                    'details'     => ['planted_at' => $r->planted_at, 'estimated_harvest_at' => $estHarvest],
                     'created_by'  => Auth::id(),
                 ]);
                 $updated++;
@@ -541,6 +584,149 @@ class KonvenV2Controller extends Controller
         });
 
         return back()->with('success', "{$updated} lubang berhasil ditanam massal.");
+    }
+
+    public function panenMassal(Request $r, $bedengan_id)
+    {
+        $r->validate([
+            'plant_name'   => 'nullable|string|max:100',
+            'harvested_at' => 'nullable|date',
+        ]);
+
+        KonvenBedenganV2::findOrFail($bedengan_id);
+        $harvestDate = $r->harvested_at ?: now()->toDateString();
+        $targetPlant = $r->filled('plant_name') ? trim($r->plant_name) : null;
+
+        $lubangs = KonvenLubangTanamV2::where('bedengan_id', $bedengan_id)
+            ->where('status', 'ditanam')
+            ->get();
+
+        $updated = 0;
+        DB::transaction(function () use ($lubangs, $targetPlant, $harvestDate, &$updated) {
+            foreach ($lubangs as $l) {
+                if ($targetPlant && $l->plant_name) {
+                    $plants = array_map('trim', explode(',', $l->plant_name));
+                    $matchedKey = null;
+                    foreach ($plants as $k => $p) {
+                        if (strcasecmp($p, $targetPlant) === 0) {
+                            $matchedKey = $k;
+                            break;
+                        }
+                    }
+                    if ($matchedKey === null) {
+                        continue;
+                    }
+                    $harvestedLabel = $plants[$matchedKey];
+                    unset($plants[$matchedKey]);
+                    $remaining = implode(', ', $plants);
+
+                    $l->update([
+                        'status'       => empty($remaining) ? 'panen' : 'ditanam',
+                        'plant_name'   => empty($remaining) ? $harvestedLabel : $remaining,
+                        'harvested_at' => empty($remaining) ? $harvestDate : $l->harvested_at,
+                    ]);
+
+                    KonvenTanamLogV2::create([
+                        'lubang_id'   => $l->id,
+                        'action_type' => 'panen',
+                        'plant_name'  => $harvestedLabel,
+                        'details'     => ['harvested_at' => $harvestDate],
+                        'created_by'  => Auth::id(),
+                    ]);
+                    $updated++;
+                } else {
+                    $oldPlant = $l->plant_name;
+                    $l->update([
+                        'status'       => 'panen',
+                        'harvested_at' => $harvestDate,
+                    ]);
+
+                    KonvenTanamLogV2::create([
+                        'lubang_id'   => $l->id,
+                        'action_type' => 'panen',
+                        'plant_name'  => $oldPlant,
+                        'details'     => ['harvested_at' => $harvestDate],
+                        'created_by'  => Auth::id(),
+                    ]);
+                    $updated++;
+                }
+            }
+        });
+
+        return back()->with('success', "{$updated} lubang berhasil dicatat panen.");
+    }
+
+    public function resetKosongBedengan($bedengan_id)
+    {
+        KonvenBedenganV2::findOrFail($bedengan_id);
+        $updated = KonvenLubangTanamV2::where('bedengan_id', $bedengan_id)
+            ->whereIn('status', ['panen', 'rusak'])
+            ->update([
+                'status'               => 'kosong',
+                'plant_name'           => null,
+                'planted_at'           => null,
+                'estimated_harvest_at' => null,
+                'harvested_at'         => null,
+                'catatan'              => null,
+                'updated_at'           => now(),
+            ]);
+
+        return back()->with('success', "{$updated} lubang siap untuk ditanam ulang (status direset menjadi kosong).");
+    }
+
+    public function laporRusakBedengan(Request $r, $bedengan_id)
+    {
+        $r->validate(['catatan' => 'nullable|string|max:255']);
+        KonvenBedenganV2::findOrFail($bedengan_id);
+
+        $lubangs = KonvenLubangTanamV2::where('bedengan_id', $bedengan_id)
+            ->where('status', 'ditanam')
+            ->get();
+
+        $updated = 0;
+        DB::transaction(function () use ($lubangs, $r, &$updated) {
+            foreach ($lubangs as $l) {
+                $oldPlant = $l->plant_name;
+                $l->update([
+                    'status'  => 'rusak',
+                    'catatan' => $r->catatan ?: $l->catatan,
+                ]);
+                KonvenTanamLogV2::create([
+                    'lubang_id'   => $l->id,
+                    'action_type' => 'rusak',
+                    'plant_name'  => $oldPlant,
+                    'details'     => ['catatan' => $r->catatan],
+                    'created_by'  => Auth::id(),
+                ]);
+                $updated++;
+            }
+        });
+
+        return back()->with('success', "{$updated} lubang tanam ditandai rusak.");
+    }
+
+    public function perawatanBedengan(Request $r, $bedengan_id)
+    {
+        $r->validate([
+            'jenis'      => 'required|in:pemupukan,penyemprotan',
+            'nama_bahan' => 'required|string|max:100',
+            'dosis'      => 'nullable|string|max:100',
+            'tanggal'    => 'required|date',
+            'keterangan' => 'nullable|string|max:255',
+        ]);
+
+        KonvenBedenganV2::findOrFail($bedengan_id);
+        KonvenPerawatanV2::create([
+            'bedengan_id' => $bedengan_id,
+            'jenis'       => $r->jenis,
+            'nama_bahan'  => $r->nama_bahan,
+            'dosis'       => $r->dosis,
+            'tanggal'     => $r->tanggal,
+            'keterangan'  => $r->keterangan,
+            'created_by'  => Auth::id(),
+        ]);
+
+        return back()->with('success', ucfirst($r->jenis) . ' berhasil dicatat.');
     }
 
     public function tanamMassalZona(Request $r, $zona_id)
@@ -558,8 +744,10 @@ class KonvenV2Controller extends Controller
             $combinedPlantName .= ', ' . trim($r->plant_name_2);
         }
 
-        $zona = KonvenZonaV2::findOrFail($zona_id);
-        
+        $estHarvest = $r->estimated_harvest_at ?: KonvenTanaman::resolveEstimasiPanen($combinedPlantName, $r->planted_at);
+
+        KonvenZonaV2::findOrFail($zona_id);
+
         // Ambil lubang kosong di semua bedengan dalam zona ini
         $lubangKosong = KonvenLubangTanamV2::whereHas('bedengan', function ($q) use ($zona_id) {
                 $q->where('zona_id', $zona_id);
@@ -575,20 +763,22 @@ class KonvenV2Controller extends Controller
         }
 
         $updated = 0;
-        \DB::transaction(function () use ($lubangKosong, $r, $combinedPlantName, &$updated) {
+        DB::transaction(function () use ($lubangKosong, $r, $combinedPlantName, $estHarvest, &$updated) {
             foreach ($lubangKosong as $lubang) {
                 $lubang->update([
                     'status'               => 'ditanam',
                     'plant_name'           => $combinedPlantName,
                     'planted_at'           => $r->planted_at,
-                    'estimated_harvest_at' => $r->estimated_harvest_at,
+                    'estimated_harvest_at' => $estHarvest,
+                    'harvested_at'         => null,
                 ]);
 
                 KonvenTanamLogV2::create([
                     'lubang_id'   => $lubang->id,
                     'action_type' => 'tanam',
                     'plant_name'  => $combinedPlantName,
-                    'created_by'  => \Auth::id(),
+                    'details'     => ['planted_at' => $r->planted_at, 'estimated_harvest_at' => $estHarvest],
+                    'created_by'  => Auth::id(),
                 ]);
                 $updated++;
             }
@@ -598,6 +788,6 @@ class KonvenV2Controller extends Controller
             return back()->with('success', "Tanam massal berhasil sebagian ($updated lubang) karena jumlah lubang kosong tidak mencukupi.");
         }
 
-        return back()->with('success', "Berhasil menanam $updated tanaman secara acak (massal) di zona ini.");
+        return back()->with('success', "Berhasil menanam $updated tanaman secara massal di zona ini.");
     }
 }

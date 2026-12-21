@@ -284,7 +284,7 @@ class KonvenKebunController extends Controller
             }
             
             DB::commit();
-            return redirect()->route('konvensional.kebun.dashboard')->with('success', 'Data tanam berhasil disimpan.');
+            return redirect()->route('konvensional.kebun')->with('success', 'Data tanam berhasil disimpan.');
         } catch (\Exception $e) {
             DB::rollback();
             return back()->with('error', 'Gagal menyimpan data tanam: ' . $e->getMessage())->withInput();

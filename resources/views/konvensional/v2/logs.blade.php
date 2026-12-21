@@ -15,6 +15,17 @@
         </form>
     </div>
 
+    @if(session('success'))
+    <div style="background:#dcfce7; color:#166534; padding:0.9rem 1rem; border-radius:8px; margin-bottom:1rem; font-weight:500;">
+        <i class="ph ph-check-circle"></i> {{ session('success') }}
+    </div>
+    @endif
+    @if(session('error'))
+    <div style="background:#fee2e2; color:#b91c1c; padding:0.9rem 1rem; border-radius:8px; margin-bottom:1rem; font-weight:500;">
+        <i class="ph ph-warning-circle"></i> {{ session('error') }}
+    </div>
+    @endif
+
     <div style="background:white; border-radius:12px; border:1px solid var(--border-color); overflow:hidden;">
         <div style="overflow-x:auto;">
             <table class="table datatable" style="width:100%; border-collapse:collapse; text-align:left; min-width:800px;">

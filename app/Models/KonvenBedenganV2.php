@@ -20,4 +20,9 @@ class KonvenBedenganV2 extends Model
     {
         return $this->hasMany(KonvenLubangTanamV2::class, 'bedengan_id');
     }
+
+    public function perawatans(): HasMany
+    {
+        return $this->hasMany(KonvenPerawatanV2::class, 'bedengan_id');
+    }
 }

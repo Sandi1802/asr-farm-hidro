@@ -251,7 +251,25 @@ class ScanApiController extends Controller
             }
         }
 
-        // 4. Jika tidak dikenali sama sekali (Anti-Crash)
+        // 4. Cek Pola Paprika V2 Baris (/paprika/v2/baris/{id}/pot atau paprika_baris_{id})
+        if (preg_match('/(?:\/paprika\/v2\/baris\/|paprika[_:-]?baris[_:-]?)(\d+)/i', $cleanCode, $mPaprika)) {
+            $baris = \App\Models\PaprikaBaris::with('gh')->find($mPaprika[1]);
+            if ($baris) {
+                return response()->json([
+                    'success'    => true,
+                    'recognized' => true,
+                    'type'       => 'paprika_baris',
+                    'data'       => [
+                        'id'         => $baris->id,
+                        'nama_baris' => $baris->nama_baris,
+                        'gh_id'      => $baris->gh_id,
+                        'nama_gh'    => $baris->gh?->nama_gh,
+                    ],
+                ]);
+            }
+        }
+
+        // 5. Jika tidak dikenali sama sekali (Anti-Crash)
         return response()->json([
             'success'    => false,
             'recognized' => false,

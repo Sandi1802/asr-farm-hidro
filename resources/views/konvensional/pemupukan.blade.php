@@ -4,7 +4,7 @@
 <div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 2rem;">
     <div>
         <h1 style="margin: 0; font-size: 1.5rem; color: var(--text-color);">Riwayat Pemupukan</h1>
-        <p style="margin: 0.25rem 0 0; color: var(--text-muted);">Jadwal dan catatan pemupukan tanaman konvensional</p>
+        <p style="margin: 0.25rem 0 0; color: var(--text-muted);">Jadwal dan catatan pemupukan tanaman konvensional (terintegrasi Mobile & V2)</p>
     </div>
     <button onclick="document.getElementById('modalTambah').style.display='flex'" class="btn" style="background: var(--asr-green); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer;">
         <i class="ph ph-plus"></i> Tambah Catatan
@@ -16,8 +16,20 @@
     {{ session('success') }}
 </div>
 @endif
+@if(session('error'))
+<div style="background: #fee2e2; color: #991b1b; padding: 1rem; border-radius: 6px; margin-bottom: 1rem;">
+    {{ session('error') }}
+</div>
+@endif
+@if($errors->any())
+<div style="background: #fee2e2; color: #991b1b; padding: 1rem; border-radius: 6px; margin-bottom: 1rem;">
+    <ul style="margin:0; padding-left:1.25rem;">
+        @foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach
+    </ul>
+</div>
+@endif
 
-<div style="background: white; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); overflow: hidden;">
+<div style="background: white; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); overflow-x: auto;">
     <table class="table datatable" style="width: 100%; border-collapse: collapse; text-align: left;">
         <thead style="background: #f8fafc; border-bottom: 1px solid var(--border-color);">
             <tr>
@@ -25,32 +37,38 @@
                 <th style="padding: 1rem; color: var(--text-muted); font-weight: 500; font-size: 0.875rem;">Lokasi Lahan & Bedengan</th>
                 <th style="padding: 1rem; color: var(--text-muted); font-weight: 500; font-size: 0.875rem;">Nama Pupuk</th>
                 <th style="padding: 1rem; color: var(--text-muted); font-weight: 500; font-size: 0.875rem;">Dosis</th>
-                <th style="padding: 1rem; color: var(--text-muted); font-weight: 500; font-size: 0.875rem;">Pekerja</th>
+                <th style="padding: 1rem; color: var(--text-muted); font-weight: 500; font-size: 0.875rem;">Keterangan / Pekerja</th>
                 <th style="padding: 1rem; color: var(--text-muted); font-weight: 500; font-size: 0.875rem; text-align: right;">Aksi</th>
             </tr>
         </thead>
         <tbody>
             @foreach($pemupukan as $p)
+            @php
+                $bed = $p->bedengan;
+                $zona = $bed?->zona;
+                $kode = $zona?->kode;
+                $lahan = $kode?->lahan ?? $kode?->posisi?->lahan;
+            @endphp
             <tr style="border-bottom: 1px solid var(--border-color);">
                 <td style="padding: 1rem;">
-                    {{ date('d M Y', strtotime($p->tanggal)) }}
+                    {{ \Carbon\Carbon::parse($p->tanggal)->format('d M Y') }}
                 </td>
                 <td style="padding: 1rem;">
-                    <strong>{{ $p->lahan->nama_lahan }}</strong>
-                    @if($p->bedengan)
-                        <br><span style="font-size: 0.8rem; color: var(--text-muted);">{{ $p->bedengan->nama_bedengan }}</span>
+                    <strong>{{ $lahan->nama ?? 'Lahan' }}</strong>
+                    @if($bed)
+                        <br><span style="font-size: 0.8rem; color: var(--text-muted);">{{ $kode?->kode }} · {{ $zona?->nama }} · Bedengan #{{ $bed->nomor }}</span>
                     @endif
                 </td>
                 <td style="padding: 1rem; font-weight: 500;">
-                    {{ $p->nama_pupuk }}
+                    {{ $p->nama_bahan }}
                 </td>
                 <td style="padding: 1rem;">
-                    {{ $p->dosis }}
+                    {{ $p->dosis ?? '-' }}
                 </td>
-                <td style="padding: 1rem;">
-                    {{ $p->nama_pekerja ?? '-' }}
+                <td style="padding: 1rem; color: var(--text-muted); font-size: 0.85rem;">
+                    {{ $p->keterangan ?? ($p->creator?->name ?? '-') }}
                 </td>
-                <td style="padding: 1rem; text-align: right; display: flex; justify-content: flex-end; gap: 0.5rem;">
+                <td style="padding: 1rem; text-align: right;">
                     <form action="{{ route('konvensional.pemupukan.destroy', $p->id) }}" method="POST" onsubmit="return confirm('Hapus riwayat ini?');" style="margin: 0; display: inline;">
                         @csrf
                         @method('DELETE')
@@ -81,7 +99,7 @@
                 <select name="lahan_id" id="selectLahan" required style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px;" onchange="updateBedenganDropdown()">
                     <option value="">-- Pilih Lahan --</option>
                     @foreach($lahans as $lahan)
-                        <option value="{{ $lahan->id }}">{{ $lahan->nama_lahan }}</option>
+                        <option value="{{ $lahan['id'] }}">{{ $lahan['nama'] }}</option>
                     @endforeach
                 </select>
             </div>
@@ -89,28 +107,28 @@
             <div style="margin-bottom: 1rem;">
                 <label style="display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--text-color);">Bedengan (Opsional)</label>
                 <select name="bedengan_id" id="selectBedengan" style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px;">
-                    <option value="">-- Semua Bedengan / Keseluruhan Lahan --</option>
+                    <option value="">-- Semua Bedengan di Lahan Ini --</option>
                 </select>
             </div>
 
             <div style="margin-bottom: 1rem;">
                 <label style="display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--text-color);">Nama Pupuk *</label>
-                <input type="text" name="nama_pupuk" required style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px;" placeholder="Contoh: NPK Mutiara">
+                <input type="text" name="nama_bahan" required style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px; box-sizing: border-box;" placeholder="Contoh: NPK Mutiara">
             </div>
             
             <div style="margin-bottom: 1rem;">
                 <label style="display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--text-color);">Dosis *</label>
-                <input type="text" name="dosis" required style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px;" placeholder="Contoh: 100 gram/lubang atau 5 kg/bedengan">
+                <input type="text" name="dosis" required style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px; box-sizing: border-box;" placeholder="Contoh: 100 gram/lubang atau 5 kg/bedengan">
             </div>
             
             <div style="margin-bottom: 1rem; display: flex; gap: 1rem;">
                 <div style="flex: 1;">
                     <label style="display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--text-color);">Tanggal *</label>
-                    <input type="date" name="tanggal" value="{{ date('Y-m-d') }}" required style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px;">
+                    <input type="date" name="tanggal" value="{{ date('Y-m-d') }}" required style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px; box-sizing: border-box;">
                 </div>
                 <div style="flex: 1;">
-                    <label style="display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--text-color);">Pekerja</label>
-                    <input type="text" name="nama_pekerja" style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px;" placeholder="Opsional">
+                    <label style="display: block; margin-bottom: 0.5rem; font-weight: 500; color: var(--text-color);">Pekerja / Keterangan</label>
+                    <input type="text" name="nama_pekerja" style="width: 100%; padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 6px; box-sizing: border-box;" placeholder="Opsional">
                 </div>
             </div>
 
@@ -129,16 +147,15 @@
         const lahanId = document.getElementById('selectLahan').value;
         const selectBedengan = document.getElementById('selectBedengan');
         
-        // Reset
-        selectBedengan.innerHTML = '<option value="">-- Semua Bedengan / Keseluruhan Lahan --</option>';
+        selectBedengan.innerHTML = '<option value="">-- Semua Bedengan di Lahan Ini --</option>';
         
-        if(lahanId) {
+        if (lahanId) {
             const lahan = dataLahan.find(l => l.id == lahanId);
-            if(lahan && lahan.bedengan) {
-                lahan.bedengan.forEach(bedengan => {
+            if (lahan && lahan.bedengans) {
+                lahan.bedengans.forEach(b => {
                     const opt = document.createElement('option');
-                    opt.value = bedengan.id;
-                    opt.textContent = bedengan.nama_bedengan;
+                    opt.value = b.id;
+                    opt.textContent = b.label;
                     selectBedengan.appendChild(opt);
                 });
             }

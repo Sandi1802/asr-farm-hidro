@@ -14,6 +14,11 @@ class PaprikaPot extends Model
         'baris_id', 'nomor_pot', 'status', 'plant_name', 'planted_at', 'estimated_harvest_at'
     ];
 
+    protected $casts = [
+        'planted_at' => 'date',
+        'estimated_harvest_at' => 'date',
+    ];
+
     public function baris()
     {
         return $this->belongsTo(PaprikaBaris::class, 'baris_id');
