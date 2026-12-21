@@ -94,20 +94,39 @@ $harvestedTotals = [];
         $plantTypeMap = PlantType::pluck('growth_days', 'name');  // ['Pakcoy' => 20, ...]
         $defaultDays  = 30;
 
-        // Siap Panen — per-plant dynamic threshold
-        $readyIds = \App\Models\Hole::leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
-            ->where('holes.status', 'ditanam')
-            ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
-            ->pluck('holes.id');
+        // Siap Panen — agregasi SQL langsung agar hemat memori (tanpa memuat ribuan model Hole)
+        $readyAgg = $this->getReadyHolesAggregated($defaultDays);
+        $readyToHarvestCount = (int) $readyAgg->sum('hole_count');
 
-        $readyToHarvestCount = $readyIds->count();
+        // Detail siap panen grouped by normalized plant name & location untuk modal dashboard
+        $todayStart = now()->startOfDay();
+        $readyToHarvestItems = collect();
+        foreach ($readyAgg as $row) {
+            $normName = $this->normalizePlantName($row->plant_name) ?: 'Tanaman Tidak Diketahui';
+            $locKey = $row->gh_name . ' - ' . $row->rack_name;
+            $minAge = Carbon::parse($row->max_planted)->startOfDay()->diffInDays($todayStart);
+            $maxAge = Carbon::parse($row->min_planted)->startOfDay()->diffInDays($todayStart);
 
-        // Detail siap panen grouped by plant name with location
-        $readyToHarvestItems = Hole::with(['row.rack.greenhouse'])
-            ->whereIn('id', $readyIds)
-            ->get()
-            ->groupBy(function($item) { return $this->normalizePlantName($item->plant_name); });
-            
+            $group = $readyToHarvestItems->get($normName, ['total' => 0, 'locations' => []]);
+            $group['total'] += (int) $row->hole_count;
+            if (!isset($group['locations'][$locKey])) {
+                $group['locations'][$locKey] = [
+                    'count'   => 0,
+                    'minAge'  => $minAge,
+                    'maxAge'  => $maxAge,
+                    'catatan' => $row->catatan_lapangan ?? '-',
+                ];
+            }
+            $group['locations'][$locKey]['count'] += (int) $row->hole_count;
+            $group['locations'][$locKey]['minAge'] = min($group['locations'][$locKey]['minAge'], $minAge);
+            $group['locations'][$locKey]['maxAge'] = max($group['locations'][$locKey]['maxAge'], $maxAge);
+            $readyToHarvestItems->put($normName, $group);
+        }
+        $readyToHarvestItems = $readyToHarvestItems->map(function ($group) {
+            uksort($group['locations'], 'strnatcmp');
+            return $group;
+        });
+
         $readyTypesCount = $readyToHarvestItems->count();
 
         // Inventory stats per category
@@ -120,17 +139,10 @@ $harvestedTotals = [];
         $recentActivities = Activity::with(['user', 'hole.row.rack.greenhouse'])
             ->latest()->take(5)->get();
 
-        $emptyHolesCount     = Hole::where('status', 'kosong')->count();
-        
-        $emptyHolesRaw = Hole::with(['row.rack.greenhouse'])->where('status', 'kosong')->get();
-        $emptyHolesGrouped = [];
-        foreach ($emptyHolesRaw as $h) {
-            $gh = optional(optional(optional($h->row)->rack)->greenhouse)->name ?? 'GH Unknown';
-            $rack = optional(optional($h->row)->rack)->name ?? 'Rak Unknown';
-            $locKey = $gh . ' - ' . $rack;
-            if (!isset($emptyHolesGrouped[$locKey])) $emptyHolesGrouped[$locKey] = 0;
-            $emptyHolesGrouped[$locKey]++;
-        }
+        $emptyHolesCount = Hole::where('status', 'kosong')->count();
+
+        $emptyHolesRawGrouped = $this->getEmptyHolesAggregated();
+        $emptyHolesGrouped = array_map(fn ($d) => $d['qty'], $emptyHolesRawGrouped);
         arsort($emptyHolesGrouped);
 
         $occupancyRate       = $totalHoles > 0 ? round(($plantedHoles / $totalHoles) * 100, 1) : 0;
@@ -234,14 +246,9 @@ $harvestedTotals = [];
             ->get()
             ->keyBy('greenhouse_id');
             
-        $readyStats = \App\Models\Hole::select('racks.greenhouse_id')
-            ->selectRaw('COUNT(holes.id) as ready')
-            ->join('rows', 'holes.row_id', '=', 'rows.id')
-            ->join('racks', 'rows.rack_id', '=', 'racks.id')
-            ->whereIn('holes.id', $readyIds->isEmpty() ? [0] : $readyIds)
-            ->groupBy('racks.greenhouse_id')
-            ->get()
-            ->keyBy('greenhouse_id');
+        $readyStats = $readyAgg->groupBy('greenhouse_id')->map(function ($rows) {
+            return (object) ['ready' => (int) $rows->sum('hole_count')];
+        });
 
         $harvestedStats = \App\Models\MaintenanceLog::select('racks.greenhouse_id')
             ->selectRaw("SUM(CAST(details->>'jumlah' AS INTEGER)) as harvested")
@@ -534,42 +541,14 @@ $harvestedTotals = [];
         $damagedHoles = array_sum($damagedTotals);
         $damagedTypesCount = count($damagedTotals);
             
-            // Siap panen logic (Proyeksi bulan ini)
+            // Siap panen logic (Proyeksi bulan ini) - agregasi SQL langsung
             $defaultDays = 30;
+            $readyAgg = $this->getReadyHolesAggregated($defaultDays);
+            $readyToHarvestCount = (int) $readyAgg->sum('hole_count');
+            $readyTypesCount = $readyAgg->groupBy(fn ($item) => $this->normalizePlantName($item->plant_name))->count();
+            $siapPanenHtml = $this->buildSiapPanenHtmlFromAgg($readyAgg);
 
-            $readyHoles = \App\Models\Hole::with(['row.rack.greenhouse'])
-                ->leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
-                ->where('holes.status', 'ditanam')
-                ->whereNotNull('holes.planted_at')
-                ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
-                ->select('holes.*')
-                ->get();
-            
-            $plantTypes = \App\Models\PlantType::all()->keyBy('name');
-            
-            $readyIds = $readyHoles->pluck('id');
-            $readyToHarvestCount = $readyIds->count();
-            
-            $groupedHoles = $readyHoles->groupBy(function($item) { return $this->normalizePlantName($item->plant_name); });
-            $readyTypesCount = $groupedHoles->count();
-            $siapPanenHtml = $this->buildSiapPanenHtml($readyHoles);
-            
-            $emptyHolesRaw = \App\Models\Hole::with(['row.rack.greenhouse'])->where('status', 'kosong')->get();
-            $emptyHolesGrouped = [];
-            foreach ($emptyHolesRaw as $h) {
-                $gh = optional(optional(optional($h->row)->rack)->greenhouse)->name ?? 'GH Unknown';
-                $rackModel = optional(optional($h->row)->rack);
-                $rack = $rackModel->name ?? 'Rak Unknown';
-                $locKey = $gh . ' - ' . $rack;
-                $catatan = $rackModel->catatan_lapangan ?? '-';
-                if (!isset($emptyHolesGrouped[$locKey])) {
-                    $emptyHolesGrouped[$locKey] = ['qty' => 0, 'catatan' => $catatan];
-                }
-                $emptyHolesGrouped[$locKey]['qty']++;
-            }
-            
-            // Sort by GH and Rack name naturally
-            uksort($emptyHolesGrouped, 'strnatcmp');
+            $emptyHolesGrouped = $this->getEmptyHolesAggregated();
             
             $lubangKosongHtml = '<ul id="lubangKosongModalList" style="list-style: none; padding: 0; margin: 0;">';
             if (empty($emptyHolesGrouped)) {
@@ -670,16 +649,12 @@ $harvestedTotals = [];
             
             // Siap panen logic (Projected from current planted holes)
             $defaultDays = 30;
-            $readyIds = \App\Models\Hole::leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
-                ->where('holes.status', 'ditanam')
-                ->whereNotNull('holes.planted_at')
-                ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
-                ->pluck('holes.id');
-            
-            $readyToHarvestCount = $readyIds->count();
-            $readyHolesHist = \App\Models\Hole::with(['row.rack.greenhouse'])->whereIn('id', $readyIds)->get();
-            $readyTypesCount = $readyHolesHist->whereNotNull('plant_name')->groupBy(function($item) { return $this->normalizePlantName($item->plant_name); })->count();
-            $siapPanenHtml = $this->buildSiapPanenHtml($readyHolesHist);
+            $readyAgg = $this->getReadyHolesAggregated($defaultDays);
+            $readyToHarvestCount = (int) $readyAgg->sum('hole_count');
+            $readyTypesCount = $readyAgg->filter(fn ($item) => !empty($item->plant_name))
+                ->groupBy(fn ($item) => $this->normalizePlantName($item->plant_name))
+                ->count();
+            $siapPanenHtml = $this->buildSiapPanenHtmlFromAgg($readyAgg);
 
             $panenBulanIniHist = $allPanenLogsHist->sum(function($log) { return json_decode($log->details)->jumlah ?? 0; });
             $tanamBulanIniHist = $plantedHoles;
@@ -715,114 +690,121 @@ $harvestedTotals = [];
 
     private function buildCalendarEvents()
     {
-        $plantTypes   = PlantType::all()->keyBy('name');
-        $defaultDays  = 30;
-        $events = collect();
+        $plantTypes    = PlantType::all()->keyBy('name');
+        $defaultDays   = 30;
+        $now           = now();
+        $groupedEvents = [];
 
-        // 1. Hole Events — 4 fase per tanaman
-        $holes = Hole::with(['row.rack.greenhouse'])->where('status', 'ditanam')->whereNotNull('planted_at')->get();
-        foreach ($holes as $hole) {
-            $pt      = $plantTypes->get($hole->plant_name);
-            $semai   = $pt ? (int)($pt->semai_days  ?? 0) : 0;
-            $tanam   = $pt ? (int)($pt->tanam_days  ?? 0) : 0;
-            $remaja  = $pt ? (int)($pt->remaja_days ?? 0) : 0;
-            $total   = $pt ? (int)$pt->growth_days : $defaultDays;
-            $daysOld = Carbon::parse($hole->planted_at)->diffInDays(now());
-            $base    = Carbon::parse($hole->planted_at);
-            $ghName = optional(optional(optional($hole->row)->rack)->greenhouse)->name ?? 'GH';
-            $rackName = optional(optional($hole->row)->rack)->name ?? 'Rak';
+        // 1. Agregasi Hole per batch (plant_name, planted_at, GH, Rak) di SQL agar tidak OOM 128MB
+        $holeBatches = DB::table('holes')
+            ->leftJoin('rows', 'holes.row_id', '=', 'rows.id')
+            ->leftJoin('racks', 'rows.rack_id', '=', 'racks.id')
+            ->leftJoin('greenhouses', 'racks.greenhouse_id', '=', 'greenhouses.id')
+            ->where('holes.status', 'ditanam')
+            ->whereNotNull('holes.planted_at')
+            ->selectRaw("
+                holes.plant_name,
+                holes.planted_at,
+                COALESCE(greenhouses.name, 'GH') as gh_name,
+                COALESCE(racks.name, 'Rak') as rack_name,
+                COUNT(holes.id) as hole_count
+            ")
+            ->groupBy('holes.plant_name', 'holes.planted_at', 'greenhouses.name', 'racks.name')
+            ->get();
+
+        $pushGrouped = function (array $ev, int $count) use (&$groupedEvents) {
+            $gh = $ev['gh_name'] ?? 'GH';
+            $key = $ev['date'] . '_' . $ev['type'] . '_' . $gh;
+
+            if (!isset($groupedEvents[$key])) {
+                $ev['hole_count'] = $count;
+                $ev['plant_data'] = [];
+                if (!empty($ev['plant_name']) && !empty($ev['rack_name'])) {
+                    $ev['plant_data'][$ev['plant_name']] = [$ev['rack_name'] => true];
+                }
+                $groupedEvents[$key] = $ev;
+            } else {
+                $groupedEvents[$key]['hole_count'] += $count;
+                if (!empty($ev['plant_name']) && !empty($ev['rack_name'])) {
+                    $groupedEvents[$key]['plant_data'][$ev['plant_name']][$ev['rack_name']] = true;
+                }
+            }
+        };
+
+        foreach ($holeBatches as $batch) {
+            $pt           = $plantTypes->get($batch->plant_name);
+            $tanam        = $pt ? (int) ($pt->tanam_days ?? 0) : 0;
+            $total        = $pt ? (int) $pt->growth_days : $defaultDays;
+            $base         = Carbon::parse($batch->planted_at);
+            $daysOld      = $base->diffInDays($now);
+            $ghName       = $batch->gh_name;
+            $rackName     = $batch->rack_name;
             $locationBase = $ghName . ' › ' . $rackName;
-            $location = $locationBase . ' › ' . $hole->name;
-            $harvester = $pt->harvested_by ?? null;
+            $plantName    = $batch->plant_name ?? 'Tanaman';
+            $harvester    = $pt->harvested_by ?? null;
+            $count        = (int) $batch->hole_count;
 
-            // Fase 1 — Penanaman (hari ke-0, saat dipindah ke lubang)
-            $events->push([
-                'date'       => $base->format('Y-m-d'),
-                'type'       => 'tanam',
-                'plant_name' => $hole->plant_name ?? 'Tanaman',
-                'location'   => $location,
+            // Fase 1 — Penanaman (hari ke-0)
+            $pushGrouped([
+                'date'          => $base->format('Y-m-d'),
+                'type'          => 'tanam',
+                'plant_name'    => $plantName,
+                'location'      => $locationBase,
                 'location_base' => $locationBase,
-                'gh_name'    => $ghName,
-                'rack_name'  => $rackName,
-                'time'       => $base->format('H:i'),
-                'stage_day'  => 0,
-                'days_old'   => $daysOld,
-            ]);
+                'gh_name'       => $ghName,
+                'rack_name'     => $rackName,
+                'time'          => $base->format('H:i'),
+                'stage_day'     => 0,
+                'days_old'      => $daysOld,
+            ], $count);
 
             // Fase 2 — Remaja
             if ($tanam > 0) {
-                $events->push([
-                    'date'       => $base->copy()->addDays($tanam)->format('Y-m-d'),
-                    'type'       => 'remaja',
-                    'plant_name' => $hole->plant_name ?? 'Tanaman',
-                    'location'   => $location,
+                $pushGrouped([
+                    'date'          => $base->copy()->addDays($tanam)->format('Y-m-d'),
+                    'type'          => 'remaja',
+                    'plant_name'    => $plantName,
+                    'location'      => $locationBase,
                     'location_base' => $locationBase,
-                    'gh_name'    => $ghName,
-                    'rack_name'  => $rackName,
-                    'stage_day'  => $tanam,
-                    'days_old'   => $daysOld,
-                ]);
+                    'gh_name'       => $ghName,
+                    'rack_name'     => $rackName,
+                    'stage_day'     => $tanam,
+                    'days_old'      => $daysOld,
+                ], $count);
             }
 
-            // Fase 3 — Dewasa/Panen (total - semai)
-            $harvestDate    = $base->copy()->addDays($total - $semai);
-            $harvestDateStr = $harvestDate->format('Y-m-d');
-            $events->push([
-                'date'         => $harvestDateStr,
-                'type'         => 'harvest',
-                'plant_name'   => $hole->plant_name ?? 'Tanaman',
-                'location'     => $location,
-                'location_base'=> $locationBase,
-                'gh_name'      => $ghName,
-                'rack_name'    => $rackName,
-                'is_ready'     => $harvestDate->lte(now()),
-                'days_old'     => $daysOld,
-                'growth_days'  => $total,
-                'harvested_by' => $harvester,
-            ]);
+            // Fase 3 — Dewasa/Panen (HST penuh sesuai growth_days)
+            $harvestDate = $base->copy()->addDays($total);
+            $pushGrouped([
+                'date'          => $harvestDate->format('Y-m-d'),
+                'type'          => 'harvest',
+                'plant_name'    => $plantName,
+                'location'      => $locationBase,
+                'location_base' => $locationBase,
+                'gh_name'       => $ghName,
+                'rack_name'     => $rackName,
+                'is_ready'      => $harvestDate->lte($now),
+                'days_old'      => $daysOld,
+                'growth_days'   => $total,
+                'harvested_by'  => $harvester,
+            ], $count);
         }
 
-        // Group hole events by GH to prevent duplicates but keep them separated per GH
-        $groupedEvents = collect();
-        foreach ($events as $ev) {
-            $gh = $ev['gh_name'] ?? 'GH';
-            $key = $ev['date'] . '_' . $ev['type'] . '_' . $gh;
-            
-            if (!$groupedEvents->has($key)) {
-                $ev['hole_count'] = 1;
-                $ev['plant_data'] = [];
-                if (isset($ev['plant_name']) && isset($ev['rack_name'])) {
-                    $ev['plant_data'][$ev['plant_name']] = [$ev['rack_name'] => true];
-                }
-                $groupedEvents->put($key, $ev);
-            } else {
-                $existing = $groupedEvents->get($key);
-                $existing['hole_count']++;
-                if (isset($ev['plant_name']) && isset($ev['rack_name'])) {
-                    if (!isset($existing['plant_data'][$ev['plant_name']])) {
-                        $existing['plant_data'][$ev['plant_name']] = [];
-                    }
-                    $existing['plant_data'][$ev['plant_name']][$ev['rack_name']] = true;
-                }
-                $groupedEvents->put($key, $existing);
-            }
-        }
-        $events = collect($groupedEvents->values())->map(function($ev) {
-            if (isset($ev['plant_data']) && count($ev['plant_data']) > 0) {
+        $events = collect(array_values($groupedEvents))->map(function ($ev) {
+            if (!empty($ev['plant_data'])) {
                 $plantsList = [];
                 $plants = array_keys($ev['plant_data']);
                 natsort($plants);
                 foreach ($plants as $plant) {
                     $rackKeys = array_keys($ev['plant_data'][$plant]);
                     natsort($rackKeys);
-                    $rackNumbers = array_map(function($r) { return str_replace('Rak ', '', $r); }, $rackKeys);
+                    $rackNumbers = array_map(fn ($r) => str_replace('Rak ', '', $r), $rackKeys);
                     $plantsList[] = [
-                        'name' => $plant,
-                        'racks' => implode(', ', $rackNumbers)
+                        'name'  => $plant,
+                        'racks' => implode(', ', $rackNumbers),
                     ];
                 }
                 $ev['plants_list'] = $plantsList;
-                // Optional: remove raw data to save payload size
                 unset($ev['plant_data']);
             }
             return $ev;
@@ -832,10 +814,13 @@ $harvestedTotals = [];
         $customs = CalendarEvent::all();
         foreach ($customs as $ce) {
             $events->push([
-                'date' => $ce->event_date->format('Y-m-d'), 'type' => 'custom',
-                'title' => $ce->title, 'description' => $ce->description,
-                'time' => $ce->event_time ? Carbon::parse($ce->event_time)->format('H:i') : null,
-                'event_type' => $ce->event_type, 'color' => $ce->color
+                'date'        => $ce->event_date->format('Y-m-d'),
+                'type'        => 'custom',
+                'title'       => $ce->title,
+                'description' => $ce->description,
+                'time'        => $ce->event_time ? Carbon::parse($ce->event_time)->format('H:i') : null,
+                'event_type'  => $ce->event_type,
+                'color'       => $ce->color,
             ]);
         }
 
@@ -1466,31 +1451,21 @@ $harvestedTotals = [];
     }
     public function getNotifications()
     {
-        $defaultDays = 30;
+        $readyAgg = $this->getReadyHolesAggregated(30);
 
-        $readyHoles = \App\Models\Hole::with(['row.rack.greenhouse'])
-            ->leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
-            ->where('holes.status', 'ditanam')
-            ->whereNotNull('holes.planted_at')
-            ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
-            ->select('holes.*')
-            ->get();
-
-        $groups = $readyHoles->map(function ($hole) {
-            $ghName = optional(optional(optional($hole->row)->rack)->greenhouse)->name ?? 'GH Unknown';
-            $rackName = optional(optional($hole->row)->rack)->name ?? 'Rak Unknown';
-            $pName = method_exists($this, 'normalizePlantName') ? $this->normalizePlantName($hole->plant_name) : ($hole->plant_name ?? 'Unknown');
+        $groups = $readyAgg->map(function ($row) {
+            $pName = $this->normalizePlantName($row->plant_name) ?: 'Unknown';
             return [
-                'plant' => $pName,
-                'gh_name' => $ghName,
-                'rack_name' => $rackName,
-                'planted_at' => $hole->planted_at,
+                'plant'      => $pName,
+                'gh_name'    => $row->gh_name,
+                'rack_name'  => $row->rack_name,
+                'planted_at' => $row->min_planted,
             ];
         })->groupBy('plant');
 
         $typeCount = $groups->count();
         $readCount = session('harvest_notif_read_count', 0);
-        
+
         if ($typeCount < $readCount) {
             session(['harvest_notif_read_count' => $typeCount]);
             $readCount = $typeCount;
@@ -1502,48 +1477,36 @@ $harvestedTotals = [];
         $html = view('components.notifications', ['readyGroups' => $groups, 'typeCount' => $typeCount])->render();
 
         return response()->json([
-            'count' => $hasNew ? $displayCount : $typeCount,
+            'count'   => $hasNew ? $displayCount : $typeCount,
             'has_new' => $hasNew,
-            'html' => $html
+            'html'    => $html,
         ]);
     }
 
     public function markNotificationsRead()
     {
-        $defaultDays = 30;
-
-        $readyHoles = \App\Models\Hole::leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
-            ->where('holes.status', 'ditanam')
-            ->whereNotNull('holes.planted_at')
-            ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
-            ->select('holes.plant_name')
-            ->get();
-
-        $typeCount = $readyHoles->map(function($h) {
-            return method_exists($this, 'normalizePlantName') ? $this->normalizePlantName($h->plant_name) : ($h->plant_name ?? 'Unknown');
-        })->unique()->count();
+        $readyAgg = $this->getReadyHolesAggregated(30);
+        $typeCount = $readyAgg->map(fn ($r) => $this->normalizePlantName($r->plant_name) ?: 'Unknown')
+            ->unique()
+            ->count();
 
         session(['harvest_notif_read_count' => $typeCount]);
-
         return response()->json(['success' => true]);
     }
 
-    private function buildSiapPanenHtml($readyHoles)
+    private function getReadyHolesAggregated(int $defaultDays = 30)
     {
-        if ($readyHoles->isEmpty()) {
-            return '<div style="text-align:center; padding:2rem; color:var(--text-muted);"><i class="ph ph-leaf" style="font-size:3rem; opacity:0.3; margin-bottom:1rem; display:block;"></i>Belum ada tanaman yang diproyeksikan panen.</div>';
-        }
-
-        // Optimasi: Agregasi langsung via SQL, memfilter HANYA id yang sudah dikalkulasi
-        $ids = $readyHoles->pluck('id')->toArray();
-        $readyData = \Illuminate\Support\Facades\DB::table('holes')
+        return DB::table('holes')
             ->leftJoin('rows', 'holes.row_id', '=', 'rows.id')
             ->leftJoin('racks', 'rows.rack_id', '=', 'racks.id')
             ->leftJoin('greenhouses', 'racks.greenhouse_id', '=', 'greenhouses.id')
             ->leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
-            ->whereIn('holes.id', $ids)
+            ->where('holes.status', 'ditanam')
+            ->whereNotNull('holes.planted_at')
+            ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
             ->selectRaw("
                 holes.plant_name,
+                racks.greenhouse_id,
                 COALESCE(greenhouses.name, 'GH Unknown') as gh_name,
                 COALESCE(racks.name, 'Rak Unknown') as rack_name,
                 racks.catatan_lapangan,
@@ -1551,61 +1514,99 @@ $harvestedTotals = [];
                 MAX(holes.planted_at) as max_planted,
                 COUNT(holes.id) as hole_count
             ")
-            ->groupBy('holes.plant_name', 'greenhouses.name', 'racks.name', 'racks.catatan_lapangan')
+            ->groupBy('holes.plant_name', 'racks.greenhouse_id', 'greenhouses.name', 'racks.name', 'racks.catatan_lapangan')
+            ->get();
+    }
+
+    private function getEmptyHolesAggregated(): array
+    {
+        $rows = DB::table('holes')
+            ->leftJoin('rows', 'holes.row_id', '=', 'rows.id')
+            ->leftJoin('racks', 'rows.rack_id', '=', 'racks.id')
+            ->leftJoin('greenhouses', 'racks.greenhouse_id', '=', 'greenhouses.id')
+            ->where('holes.status', 'kosong')
+            ->selectRaw("
+                COALESCE(greenhouses.name, 'GH Unknown') as gh_name,
+                COALESCE(racks.name, 'Rak Unknown') as rack_name,
+                racks.catatan_lapangan,
+                COUNT(holes.id) as qty
+            ")
+            ->groupBy('greenhouses.name', 'racks.name', 'racks.catatan_lapangan')
             ->get();
 
-        $groupedHoles = $readyData->groupBy(function($item) { return $this->normalizePlantName($item->plant_name); });
-        $siapPanenHtml = '';
-        
-        if ($groupedHoles->isEmpty()) {
-            $siapPanenHtml = '<div style="text-align:center; padding:2rem; color:var(--text-muted);"><i class="ph ph-leaf" style="font-size:3rem; opacity:0.3; margin-bottom:1rem; display:block;"></i>Belum ada tanaman yang diproyeksikan panen.</div>';
-        } else {
-            foreach ($groupedHoles as $plantName => $items) {
-                if (!$plantName) continue;
-                $totalHoles = $items->sum('hole_count');
-                
-                // Sort locations naturally by GH and Rack
-                $locations = $items->mapWithKeys(function($item) {
-                    $locKey = $item->gh_name . ' - ' . $item->rack_name;
-                    $minAge = \Carbon\Carbon::parse($item->max_planted)->startOfDay()->diffInDays(now()->startOfDay()); // max planted_at = youngest
-                    $maxAge = \Carbon\Carbon::parse($item->min_planted)->startOfDay()->diffInDays(now()->startOfDay()); // min planted_at = oldest
-                    return [$locKey => [
-                        'count' => $item->hole_count,
-                        'catatan' => $item->catatan_lapangan ?? '-',
-                        'minAge' => $minAge,
-                        'maxAge' => $maxAge
-                    ]];
-                })->toArray();
-                
-                uksort($locations, 'strnatcmp');
-                
-                $siapPanenHtml .= '<div style="margin-bottom:1.5rem; border:1px solid var(--border-color); border-radius:8px; overflow:hidden;">';
-                $siapPanenHtml .= '<div style="background:var(--bg-light); padding:0.75rem 1rem; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">';
-                $siapPanenHtml .= '<strong style="color:var(--text-main); font-size:1.05rem;">'.htmlspecialchars($plantName ?? 'Tanaman Tidak Diketahui').'</strong>';
-                $siapPanenHtml .= '<span style="background:rgba(202, 138, 4, 0.15); color:#ca8a04; padding:3px 10px; border-radius:20px; font-weight:700; font-size:0.85rem;">'.$totalHoles.' Lubang</span>';
-                $siapPanenHtml .= '</div>';
-                $siapPanenHtml .= '<table style="width:100%; border-collapse:collapse; font-size:0.9rem;"><thead>';
-                $siapPanenHtml .= '<tr style="background:var(--card-bg, #fff); border-bottom:1px solid var(--border-color); color:var(--text-muted);">';
-                $siapPanenHtml .= '<th style="padding:0.75rem 1rem; text-align:left; font-weight:600;">Lokasi (GH / Rak)</th>';
-                $siapPanenHtml .= '<th style="padding:0.75rem 1rem; text-align:center; font-weight:600;">Jumlah</th>';
-                $siapPanenHtml .= '<th style="padding:0.75rem 1rem; text-align:center; font-weight:600;">Usia Tanaman</th>';
-                $siapPanenHtml .= '<th style="padding:0.75rem 1rem; text-align:left; font-weight:600;">Kondisi di lapangan</th>';
-                $siapPanenHtml .= '</tr></thead><tbody>';
-                
-                foreach ($locations as $loc => $data) {
-                    $minAge = $data['minAge'];
-                    $maxAge = $data['maxAge'];
-                    $ageStr = $maxAge . ' Hari';
-                    
-                    $siapPanenHtml .= '<tr style="border-bottom:1px solid var(--border-color);">';
-                    $siapPanenHtml .= '<td style="padding:0.75rem 1rem; color:var(--text-main);">'.htmlspecialchars($loc).'</td>';
-                    $siapPanenHtml .= '<td style="padding:0.75rem 1rem; text-align:center; font-weight:600; color:var(--text-main);">'.$data['count'].'</td>';
-                    $siapPanenHtml .= '<td style="padding:0.75rem 1rem; text-align:center; color:var(--text-muted);">'.htmlspecialchars($ageStr).'</td>';
-                    $siapPanenHtml .= '<td style="padding:0.75rem 1rem; color:var(--text-main); font-style:italic;">'.htmlspecialchars($data['catatan']).'</td>';
-                    $siapPanenHtml .= '</tr>';
-                }
-                $siapPanenHtml .= '</tbody></table></div>';
+        $grouped = [];
+        foreach ($rows as $r) {
+            $locKey = $r->gh_name . ' - ' . $r->rack_name;
+            if (!isset($grouped[$locKey])) {
+                $grouped[$locKey] = ['qty' => 0, 'catatan' => $r->catatan_lapangan ?? '-'];
             }
+            $grouped[$locKey]['qty'] += (int) $r->qty;
+        }
+        uksort($grouped, 'strnatcmp');
+        return $grouped;
+    }
+
+    private function buildSiapPanenHtmlFromAgg($readyData): string
+    {
+        if ($readyData->isEmpty()) {
+            return '<div style="text-align:center; padding:2rem; color:var(--text-muted);"><i class="ph ph-leaf" style="font-size:3rem; opacity:0.3; margin-bottom:1rem; display:block;"></i>Belum ada tanaman yang diproyeksikan panen.</div>';
+        }
+
+        $groupedHoles = $readyData->groupBy(fn ($item) => $this->normalizePlantName($item->plant_name));
+        $siapPanenHtml = '';
+        $todayStart = now()->startOfDay();
+
+        if ($groupedHoles->isEmpty()) {
+            return '<div style="text-align:center; padding:2rem; color:var(--text-muted);"><i class="ph ph-leaf" style="font-size:3rem; opacity:0.3; margin-bottom:1rem; display:block;"></i>Belum ada tanaman yang diproyeksikan panen.</div>';
+        }
+
+        foreach ($groupedHoles as $plantName => $items) {
+            if (!$plantName) continue;
+            $totalHoles = $items->sum('hole_count');
+
+            $locations = [];
+            foreach ($items as $item) {
+                $locKey = $item->gh_name . ' - ' . $item->rack_name;
+                $minAge = Carbon::parse($item->max_planted)->startOfDay()->diffInDays($todayStart);
+                $maxAge = Carbon::parse($item->min_planted)->startOfDay()->diffInDays($todayStart);
+                if (!isset($locations[$locKey])) {
+                    $locations[$locKey] = [
+                        'count'   => 0,
+                        'catatan' => $item->catatan_lapangan ?? '-',
+                        'minAge'  => $minAge,
+                        'maxAge'  => $maxAge,
+                    ];
+                }
+                $locations[$locKey]['count'] += (int) $item->hole_count;
+                $locations[$locKey]['minAge'] = min($locations[$locKey]['minAge'], $minAge);
+                $locations[$locKey]['maxAge'] = max($locations[$locKey]['maxAge'], $maxAge);
+            }
+
+            uksort($locations, 'strnatcmp');
+
+            $siapPanenHtml .= '<div style="margin-bottom:1.5rem; border:1px solid var(--border-color); border-radius:8px; overflow:hidden;">';
+            $siapPanenHtml .= '<div style="background:var(--bg-light); padding:0.75rem 1rem; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">';
+            $siapPanenHtml .= '<strong style="color:var(--text-main); font-size:1.05rem;">'.htmlspecialchars($plantName ?? 'Tanaman Tidak Diketahui').'</strong>';
+            $siapPanenHtml .= '<span style="background:rgba(202, 138, 4, 0.15); color:#ca8a04; padding:3px 10px; border-radius:20px; font-weight:700; font-size:0.85rem;">'.$totalHoles.' Lubang</span>';
+            $siapPanenHtml .= '</div>';
+            $siapPanenHtml .= '<table style="width:100%; border-collapse:collapse; font-size:0.9rem;"><thead>';
+            $siapPanenHtml .= '<tr style="background:var(--card-bg, #fff); border-bottom:1px solid var(--border-color); color:var(--text-muted);">';
+            $siapPanenHtml .= '<th style="padding:0.75rem 1rem; text-align:left; font-weight:600;">Lokasi (GH / Rak)</th>';
+            $siapPanenHtml .= '<th style="padding:0.75rem 1rem; text-align:center; font-weight:600;">Jumlah</th>';
+            $siapPanenHtml .= '<th style="padding:0.75rem 1rem; text-align:center; font-weight:600;">Usia Tanaman</th>';
+            $siapPanenHtml .= '<th style="padding:0.75rem 1rem; text-align:left; font-weight:600;">Kondisi di lapangan</th>';
+            $siapPanenHtml .= '</tr></thead><tbody>';
+
+            foreach ($locations as $loc => $data) {
+                $ageStr = $data['maxAge'] . ' Hari';
+                $siapPanenHtml .= '<tr style="border-bottom:1px solid var(--border-color);">';
+                $siapPanenHtml .= '<td style="padding:0.75rem 1rem; color:var(--text-main);">'.htmlspecialchars($loc).'</td>';
+                $siapPanenHtml .= '<td style="padding:0.75rem 1rem; text-align:center; font-weight:600; color:var(--text-main);">'.$data['count'].'</td>';
+                $siapPanenHtml .= '<td style="padding:0.75rem 1rem; text-align:center; color:var(--text-muted);">'.htmlspecialchars($ageStr).'</td>';
+                $siapPanenHtml .= '<td style="padding:0.75rem 1rem; color:var(--text-main); font-style:italic;">'.htmlspecialchars($data['catatan']).'</td>';
+                $siapPanenHtml .= '</tr>';
+            }
+            $siapPanenHtml .= '</tbody></table></div>';
         }
         return $siapPanenHtml;
     }

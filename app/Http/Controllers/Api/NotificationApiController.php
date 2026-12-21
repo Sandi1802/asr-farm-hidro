@@ -7,6 +7,7 @@ use App\Models\Hole;
 use App\Models\Rack;
 use App\Models\Semai;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Versi JSON dari lonceng notifikasi web (HydroponicController::getNotifications)
@@ -57,50 +58,61 @@ class NotificationApiController extends Controller
         }
     }
 
-    /** Tanaman siap panen dikelompokkan per jenis (logika sama dengan web). */
+    /** Tanaman siap panen dikelompokkan per jenis (logika sama dengan web, agregasi SQL ringan). */
     public static function siapPanenGroups()
     {
         $defaultDays = 30;
+        $today = Carbon::today();
 
-        $readyHoles = Hole::with(['row.rack.greenhouse'])
+        $rows = DB::table('holes')
+            ->leftJoin('rows', 'holes.row_id', '=', 'rows.id')
+            ->leftJoin('racks', 'rows.rack_id', '=', 'racks.id')
+            ->leftJoin('greenhouses', 'racks.greenhouse_id', '=', 'greenhouses.id')
             ->leftJoin('plant_types', 'holes.plant_name', '=', 'plant_types.name')
             ->where('holes.status', 'ditanam')
             ->whereNotNull('holes.planted_at')
             ->whereRaw("DATE(holes.planted_at + (COALESCE(plant_types.growth_days, ?) * INTERVAL '1 day')) <= CURRENT_DATE", [$defaultDays])
-            ->select('holes.*')
+            ->selectRaw("
+                holes.plant_name,
+                racks.id as rack_id,
+                COALESCE(racks.name, 'Rak') as rack_name,
+                greenhouses.id as gh_id,
+                COALESCE(greenhouses.name, 'GH') as gh_name,
+                MIN(holes.planted_at) as oldest_planted_at,
+                COUNT(holes.id) as hole_count
+            ")
+            ->groupBy('holes.plant_name', 'racks.id', 'racks.name', 'greenhouses.id', 'greenhouses.name')
             ->get();
 
-        return $readyHoles->map(function ($hole) {
-            $rack = optional($hole->row)->rack;
-            $name = $hole->plant_name ?? 'Unknown';
-            if (strtolower(trim($name)) === 'caisim/sawi') $name = 'Caisim';
-            return [
-                'plant'     => $name,
-                'rack_id'   => optional($rack)->id,
-                'rack_name' => optional($rack)->name ?? 'Rak',
-                'gh_id'     => optional(optional($rack)->greenhouse)->id,
-                'gh_name'   => optional(optional($rack)->greenhouse)->name ?? 'GH',
-                'age_days'  => $hole->planted_at ? Carbon::parse($hole->planted_at)->startOfDay()->diffInDays(Carbon::today()) : 0,
-            ];
-        })->groupBy('plant')->map(function ($items, $plant) {
-            $locations = collect($items)->groupBy('rack_id')->map(function ($rows) {
-                $first = $rows->first();
-                return [
-                    'rack_id'   => $first['rack_id'],
-                    'rack_name' => $first['rack_name'],
-                    'gh_id'     => $first['gh_id'],
-                    'gh_name'   => $first['gh_name'],
-                    'count'     => $rows->count(),
-                    'max_age'   => $rows->max('age_days'),
-                ];
-            })->values();
+        $grouped = [];
+        foreach ($rows as $row) {
+            $name = $row->plant_name ?? 'Unknown';
+            if (strtolower(trim($name)) === 'caisim/sawi') {
+                $name = 'Caisim';
+            }
+            $maxAge = $row->oldest_planted_at
+                ? (int) Carbon::parse($row->oldest_planted_at)->startOfDay()->diffInDays($today)
+                : 0;
 
-            return [
-                'plant'     => $plant,
-                'count'     => count($items),
-                'locations' => $locations,
+            if (!isset($grouped[$name])) {
+                $grouped[$name] = [
+                    'plant'     => $name,
+                    'count'     => 0,
+                    'locations' => [],
+                ];
+            }
+            $grouped[$name]['count'] += (int) $row->hole_count;
+            $grouped[$name]['locations'][] = [
+                'rack_id'   => $row->rack_id,
+                'rack_name' => $row->rack_name,
+                'gh_id'     => $row->gh_id,
+                'gh_name'   => $row->gh_name,
+                'count'     => (int) $row->hole_count,
+                'max_age'   => $maxAge,
             ];
-        })->values();
+        }
+
+        return collect(array_values($grouped));
     }
 
     /** Rak dengan pH / PPM di luar batas ideal. */

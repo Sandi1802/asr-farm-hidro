@@ -402,23 +402,10 @@ $plantStageJson = json_encode($plantStageData ?? []);
                         Belum ada tanaman yang memasuki masa panen.
                     </div>
                 @else
-                    @foreach($readyToHarvestItems as $plantName => $holes)
+                    @foreach($readyToHarvestItems as $plantName => $group)
                         @php
-                            $totalHoles = $holes->count();
-                            $locations = [];
-                            foreach($holes as $hole) {
-                                $gh = optional(optional(optional($hole->row)->rack)->greenhouse)->name ?? 'GH Unknown';
-                                $rackModel = optional(optional($hole->row)->rack);
-                                $rack = $rackModel->name ?? 'Rak Unknown';
-                                $catatan = $rackModel->catatan_lapangan ?? '-';
-                                $age = \Carbon\Carbon::parse($hole->planted_at)->diffInDays(now());
-                                $locKey = $gh . ' - ' . $rack;
-                                if(!isset($locations[$locKey])) {
-                                    $locations[$locKey] = ['count' => 0, 'ages' => [], 'catatan' => $catatan];
-                                }
-                                $locations[$locKey]['count']++;
-                                $locations[$locKey]['ages'][] = $age;
-                            }
+                            $totalHoles = $group['total'] ?? 0;
+                            $locations  = $group['locations'] ?? [];
                         @endphp
                         <div style="margin-bottom:1.5rem; border:1px solid var(--border-color); border-radius:8px; overflow:hidden;">
                             <div style="background:var(--bg-light); padding:0.75rem 1rem; border-bottom:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center;">
@@ -437,8 +424,8 @@ $plantStageJson = json_encode($plantStageData ?? []);
                                 <tbody>
                                     @foreach($locations as $loc => $data)
                                     @php 
-                                        $minAge = min($data['ages']);
-                                        $maxAge = max($data['ages']);
+                                        $minAge = $data['minAge'];
+                                        $maxAge = $data['maxAge'];
                                         $ageStr = $minAge == $maxAge ? $minAge . ' Hari' : $minAge . ' - ' . $maxAge . ' Hari';
                                     @endphp
                                     <tr style="border-bottom:1px solid var(--border-color);">
