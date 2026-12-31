@@ -82,7 +82,7 @@ class MaintenanceLogController extends Controller
 
         $log = MaintenanceLog::findOrFail($id);
         
-        $details = $log->details ? json_decode($log->details, true) : [];
+        $details = MaintenanceLog::decodeDetails($log->details);
         
         // Coba ekstrak jumlah dari teks catatan (misal "Panen 150 tanaman..." atau "Rusak 50 tanaman...")
         if (preg_match('/(?:Panen|Rusak)\s+(\d+)\s+tanaman/i', $request->notes, $matches)) {
@@ -94,7 +94,7 @@ class MaintenanceLogController extends Controller
 
         $log->update([
             'notes' => $request->notes,
-            'details' => json_encode($details)
+            'details' => $details
         ]);
 
         return back()->with("success", "Log pemeliharaan berhasil diupdate.");

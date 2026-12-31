@@ -25,8 +25,8 @@ class DashboardApiController extends Controller
             ")->first();
 
             $logs = \App\Models\MaintenanceLog::whereMonth('created_at', now()->month)->get();
-            $panenThisMonth = $logs->where('action_type', 'panen')->sum(function($l) { return json_decode($l->details)->jumlah ?? 0; });
-            $rusakThisMonth = $logs->where('action_type', 'rusak')->sum(function($l) { return json_decode($l->details)->jumlah ?? 0; });
+            $panenThisMonth = $logs->where('action_type', 'panen')->sum(fn ($l) => (int) (\App\Models\MaintenanceLog::decodeDetails($l->details)['jumlah'] ?? 0));
+            $rusakThisMonth = $logs->where('action_type', 'rusak')->sum(fn ($l) => (int) (\App\Models\MaintenanceLog::decodeDetails($l->details)['jumlah'] ?? 0));
 
             $alertsCount = Rack::whereNotNull('ph_level')
                 ->where(function($q) {

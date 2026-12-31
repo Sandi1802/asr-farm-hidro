@@ -37,10 +37,10 @@ class ReportController extends Controller
 
         $damagedHoles = Hole::where('status', 'rusak')->count();
         $harvestedCount = \App\Models\MaintenanceLog::where('action_type', 'panen')->get()->sum(function($log) {
-            return json_decode($log->details)->jumlah ?? 0;
+            return (int) (\App\Models\MaintenanceLog::decodeDetails($log->details)['jumlah'] ?? 0);
         });
         $plantedCount   = \App\Models\MaintenanceLog::where('action_type', 'pindah_tanam')->get()->sum(function($log) {
-            return json_decode($log->details)->jumlah ?? 0;
+            return (int) (\App\Models\MaintenanceLog::decodeDetails($log->details)['jumlah'] ?? 0);
         });
 
         return view('hydroponics.reports', compact('recentActivities', 'damagedHoles', 'harvestedCount', 'plantedCount'));

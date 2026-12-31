@@ -381,6 +381,7 @@ class HydroCycleApiController extends Controller
                     'details'       => [
                         'cycle_id'          => $cycle->id,
                         'harvest_record_id' => $record->id,
+                        'plant_name'        => $cycle->commodity_name,
                         'jumlah'            => $holesHarvested,
                         'weight_kg'         => (float) $validated['weight_kg'],
                         'quality_grade'     => $validated['quality_grade'] ?? 'A',

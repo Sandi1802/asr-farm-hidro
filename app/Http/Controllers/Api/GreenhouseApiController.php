@@ -23,11 +23,11 @@ class GreenhouseApiController extends Controller
                     ->get();
                 
                 $panen = $logs->where('action_type', 'panen')->sum(function($l) {
-                    return json_decode($l->details)->jumlah ?? 0;
+                    return (int) (\App\Models\MaintenanceLog::decodeDetails($l->details)['jumlah'] ?? 0);
                 });
                 
                 $rusak = $logs->where('action_type', 'rusak')->sum(function($l) {
-                    return json_decode($l->details)->jumlah ?? 0;
+                    return (int) (\App\Models\MaintenanceLog::decodeDetails($l->details)['jumlah'] ?? 0);
                 });
 
                 return [
@@ -80,11 +80,11 @@ class GreenhouseApiController extends Controller
                 ->get();
             
             $countPanen = $logs->where('action_type', 'panen')->sum(function($l) {
-                return json_decode($l->details)->jumlah ?? 0;
+                return (int) (\App\Models\MaintenanceLog::decodeDetails($l->details)['jumlah'] ?? 0);
             });
             
             $countRusak = $logs->where('action_type', 'rusak')->sum(function($l) {
-                return json_decode($l->details)->jumlah ?? 0;
+                return (int) (\App\Models\MaintenanceLog::decodeDetails($l->details)['jumlah'] ?? 0);
             });
             $totalDitanam = $allHoles->where('status', 'ditanam')->count();
 

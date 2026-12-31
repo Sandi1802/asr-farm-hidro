@@ -17,6 +17,24 @@ use Carbon\Carbon;
 
 class HydroponicController extends Controller
 {
+    private function decodeLogDetails($details): object
+    {
+        if (is_string($details)) {
+            $decoded = json_decode($details);
+            if (is_string($decoded)) {
+                $decoded = json_decode($decoded);
+            }
+            if (is_object($decoded)) {
+                return $decoded;
+            }
+            return is_array($decoded) ? (object) $decoded : new \stdClass();
+        }
+        if (is_array($details)) {
+            return (object) $details;
+        }
+        return is_object($details) ? $details : new \stdClass();
+    }
+
     public function dashboard()
     {
         $totalGH        = Greenhouse::count();
@@ -45,7 +63,7 @@ $harvestedTotals = [];
             ->get(['details', 'created_at']);
 
         foreach ($allPanenLogs as $log) {
-            $det = json_decode($log->details);
+            $det = $this->decodeLogDetails($log->details);
             $pName = $this->normalizePlantName($det->plant_name ?? 'Tidak Diketahui');
             if ($pName == 'Tidak Diketahui' || !$pName) continue;
 
@@ -74,7 +92,7 @@ $harvestedTotals = [];
 
         $damagedTotals = [];
         foreach ($allRusakLogs as $log) {
-            $det = json_decode($log->details);
+            $det = $this->decodeLogDetails($log->details);
             $pName = $this->normalizePlantName($det->plant_name ?? 'Tidak Diketahui');
             $alasan = $det->alasan ?? 'Lainnya';
             $catatan = $det->catatan ?? null;
@@ -167,7 +185,7 @@ $harvestedTotals = [];
             ->whereMonth('created_at', $currentMonth)
             ->whereYear('created_at', $currentYear)
             ->get()->sum(function($log) {
-                return json_decode($log->details)->jumlah ?? 0;
+                return $this->decodeLogDetails($log->details)->jumlah ?? 0;
             });
 
         // Panen (Bulan ini) -> dari MaintenanceLog
@@ -175,7 +193,7 @@ $harvestedTotals = [];
             ->whereMonth('created_at', $currentMonth)
             ->whereYear('created_at', $currentYear)
             ->get()->sum(function($log) {
-                return json_decode($log->details)->jumlah ?? 0;
+                return $this->decodeLogDetails($log->details)->jumlah ?? 0;
             });
 
         $produksiBulanIni = [
@@ -495,7 +513,7 @@ $harvestedTotals = [];
                 ->get(['details', 'created_at']);
     
             foreach ($allPanenLogs as $log) {
-                $det = json_decode($log->details);
+                $det = $this->decodeLogDetails($log->details);
                 $pName = $this->normalizePlantName($det->plant_name ?? 'Tidak Diketahui');
                 if ($pName == 'Tidak Diketahui' || !$pName) continue;
     
@@ -525,7 +543,7 @@ $harvestedTotals = [];
 
         $damagedTotals = [];
         foreach ($allRusakLogs as $log) {
-            $det = json_decode($log->details);
+            $det = $this->decodeLogDetails($log->details);
             $pName = $this->normalizePlantName($det->plant_name ?? 'Tidak Diketahui');
             $alasan = $det->alasan ?? 'Lainnya';
             $catatan = $det->catatan ?? null;
@@ -571,10 +589,10 @@ $harvestedTotals = [];
 
             $panenBulanIni = \App\Models\MaintenanceLog::where('action_type', 'panen')
                 ->whereMonth('created_at', $month)->whereYear('created_at', $year)
-                ->get()->sum(function($log) { return json_decode($log->details)->jumlah ?? 0; });
+                ->get()->sum(function($log) { return $this->decodeLogDetails($log->details)->jumlah ?? 0; });
             $tanamBulanIni = \App\Models\MaintenanceLog::where('action_type', 'pindah_tanam')
                 ->whereMonth('created_at', $month)->whereYear('created_at', $year)
-                ->get()->sum(function($log) { return json_decode($log->details)->jumlah ?? 0; });
+                ->get()->sum(function($log) { return $this->decodeLogDetails($log->details)->jumlah ?? 0; });
             $semaiBulanIni = \App\Models\Semai::whereMonth('semai_date', $month)->whereYear('semai_date', $year)->sum('quantity');
 
             return response()->json([
@@ -602,7 +620,7 @@ $harvestedTotals = [];
             $harvestedTotalsHist = [];
             $allPanenLogsHist = \App\Models\MaintenanceLog::where('action_type', 'panen')->whereMonth('created_at', $month)->whereYear('created_at', $year)->get();
             foreach ($allPanenLogsHist as $log) {
-                $det = json_decode($log->details);
+                $det = $this->decodeLogDetails($log->details);
                 $pName = $this->normalizePlantName($det->plant_name ?? 'Tidak Diketahui');
                 if ($pName !== 'Tidak Diketahui') {
                     $qty = (int)($det->jumlah ?? 0);
@@ -619,7 +637,7 @@ $harvestedTotals = [];
             $allRusakLogsHist = \App\Models\MaintenanceLog::where('action_type', 'rusak')->whereMonth('created_at', $month)->whereYear('created_at', $year)->get();
             $damagedTotalsHist = [];
             foreach ($allRusakLogsHist as $log) {
-                $det = json_decode($log->details);
+                $det = $this->decodeLogDetails($log->details);
                 $pName = $this->normalizePlantName($det->plant_name ?? 'Tidak Diketahui');
                 $alasan = $det->alasan ?? 'Lainnya';
                 $catatan = $det->catatan ?? null;
@@ -638,7 +656,7 @@ $harvestedTotals = [];
             $allTanamLogsHist = \App\Models\MaintenanceLog::where('action_type', 'pindah_tanam')->whereMonth('created_at', $month)->whereYear('created_at', $year)->get();
             $plantedHoles = 0;
             foreach ($allTanamLogsHist as $log) {
-                $det = json_decode($log->details);
+                $det = $this->decodeLogDetails($log->details);
                 $qty = $det->jumlah ?? 0;
                 $plantedHoles += $qty;
             }
@@ -656,7 +674,7 @@ $harvestedTotals = [];
                 ->count();
             $siapPanenHtml = $this->buildSiapPanenHtmlFromAgg($readyAgg);
 
-            $panenBulanIniHist = $allPanenLogsHist->sum(function($log) { return json_decode($log->details)->jumlah ?? 0; });
+            $panenBulanIniHist = $allPanenLogsHist->sum(function($log) { return $this->decodeLogDetails($log->details)->jumlah ?? 0; });
             $tanamBulanIniHist = $plantedHoles;
             $semaiBulanIniHist = \App\Models\Semai::whereMonth('semai_date', $month)->whereYear('semai_date', $year)->sum('quantity');
 
